@@ -1,17 +1,18 @@
 {
   "schema_version": 1,
   "name": "ifsherlock Plugin Registry",
-  "updated_at": "2026-12-20T21:18:02Z",
+  "updated_at": "2026-12-20T22:15:16Z",
   "plugins": [
     {
       "id": "HyruleSubtitle",
       "name": "海拉鲁字幕大师",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "api_version": 1,
       "runtime": "binary",
       "description": "原生字幕上传、匹配、在线搜索、调轴与 AI 识别翻译，统一管理和写回字幕。",
       "author": "ifsherlock",
       "author_url": "https://github.com/ifsherlock/hyrule-subtitle-master",
+      "icon": "icon.png",
       "min_core_version": "1.0.8",
       "permissions": [
         "kv:read",
@@ -35,24 +36,24 @@
       },
       "artifacts": {
         "darwin/arm64": {
-          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.3/HyruleSubtitle-0.2.3-darwin-arm64.tar.gz",
-          "sha256": "c143d7299059b5831f3b41ef71fb8b32c99cbc3807cb54ca73cd9279d677eaed",
-          "size": 5305248
+          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.4/HyruleSubtitle-0.2.4-darwin-arm64.tar.gz",
+          "sha256": "5ceac0f6685b6cd23a7ff0f7655404c9973771c3a2089efe257977c1e081c919",
+          "size": 6117627
         },
         "linux/amd64": {
-          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.3/HyruleSubtitle-0.2.3-linux-amd64.tar.gz",
-          "sha256": "d9bb099df48acfcfccafbb8037f998e61df7eb09491006b7e68aff9f9f89cb62",
-          "size": 5597095
+          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.4/HyruleSubtitle-0.2.4-linux-amd64.tar.gz",
+          "sha256": "4d7980be786a828cf416bfa0d561117f7f70765ef3c8d9d2e2251d15af01b0b0",
+          "size": 6420875
         },
         "linux/arm/v7": {
-          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.3/HyruleSubtitle-0.2.3-linux-armv7.tar.gz",
-          "sha256": "aa12548b9e6073eb9595ab4dc7fe5b525f041e8594b9d98111967e091fed375d",
-          "size": 5394683
+          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.4/HyruleSubtitle-0.2.4-linux-armv7.tar.gz",
+          "sha256": "0dfdcfbae6d93ed9d1adff3f1ff24f1346f811a7c3eff79907da0c92f07062c1",
+          "size": 6219917
         },
         "linux/arm64": {
-          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.3/HyruleSubtitle-0.2.3-linux-arm64.tar.gz",
-          "sha256": "04190f78a9866acba0ea27e00dff0f947ee63796af2da3df9835f26cf1819edc",
-          "size": 5131226
+          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.4/HyruleSubtitle-0.2.4-linux-arm64.tar.gz",
+          "sha256": "9a5f5cbf54f57f253c0c785266d7c062d8935e6b3430ffe1e4c8ce14b9b95b75",
+          "size": 5955774
         }
       }
     }
