@@ -49,6 +49,7 @@ func (s *Service) onlineClient() *online.Client { s.mu.RLock(); defer s.mu.RUnlo
 
 func (s *Service) onlineRoutes() {
 	s.mux.HandleFunc("POST /online/search", s.searchOnline)
+	s.mux.HandleFunc("POST /online/subhd/verify", s.verifySubHD)
 	s.mux.HandleFunc("POST /online/apply", s.applyOnline)
 	s.mux.HandleFunc("GET /online/challenges/{id}", s.getOnlineChallenge)
 	s.mux.HandleFunc("POST /online/challenges/{id}/resume", s.resumeOnlineChallenge)

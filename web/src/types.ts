@@ -69,6 +69,14 @@ export interface Endpoint {
   base_url: string; api_key: string; model: string; api_key_configured?: boolean
   engine?: 'openai' | 'whisper_cpp'; model_path?: string; binary?: string; threads?: number; word_timestamps?: boolean
 }
+export interface LocalModel {
+  id: string
+  state: 'downloaded' | 'missing' | 'invalid'
+  bytes: number
+  error?: string
+  download?: Job
+}
+export interface LocalModelInventory { models: LocalModel[]; custom?: Omit<LocalModel, 'id' | 'download'> }
 export interface Profile { id: string; name: string; transcription: Endpoint; translation: Endpoint }
 export interface ProviderConfig {
   enabled?: boolean

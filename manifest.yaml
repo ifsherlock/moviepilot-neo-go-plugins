@@ -1,13 +1,14 @@
 api_version: 1
 id: HyruleSubtitle
 name: 海拉鲁字幕大师
-version: 0.2.3
+version: 0.2.4
 runtime: binary
 binary: hyrule-subtitle
 storage_namespace: HyruleSubtitle
 description: 原生字幕上传、匹配、在线搜索、调轴与 AI 识别翻译，统一管理和写回字幕。
 author: ifsherlock
 author_url: https://github.com/ifsherlock/hyrule-subtitle-master
+icon: icon.png
 min_core_version: "1.0.8"
 auth_level: 2
 permissions:

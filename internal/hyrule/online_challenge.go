@@ -56,6 +56,9 @@ type boundOnlineChallenge struct {
 	unpersisted             *online.DownloadResult
 }
 
+// Only a download challenge has a queue job and an immutable write target.
+func (b *boundOnlineChallenge) verificationOnly() bool { return b.jobID == "" }
+
 type onlineRunKey struct{}
 type onlineRun struct {
 	client  *online.Client
@@ -97,13 +100,8 @@ func (s *Service) runOnlineJob(ctx context.Context, job jobqueue.Job, report job
 		s.mu.Unlock()
 		return nil, errOnlineChanged
 	}
-	if err := s.makeChallengeRoomLocked(); err != nil {
-		s.mu.Unlock()
-		return nil, err
-	}
 	id := waiting.Challenge.ID
-	s.challenges[id] = &boundOnlineChallenge{client: client, lifetime: lifetime, request: req.OnlineRequest, jobID: job.ID}
-	view, err := s.challengeViewLocked(id)
+	view, err := s.bindChallengeLocked(id, &boundOnlineChallenge{client: client, lifetime: lifetime, request: req.OnlineRequest, jobID: job.ID})
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -112,6 +110,16 @@ func (s *Service) runOnlineJob(ctx context.Context, job jobqueue.Job, report job
 		return nil, err
 	}
 	return json.Marshal(view)
+}
+
+func (s *Service) bindChallengeLocked(id string, binding *boundOnlineChallenge) (OnlineChallengeResult, error) {
+	if s.challenges[id] == nil {
+		if err := s.makeChallengeRoomLocked(); err != nil {
+			return OnlineChallengeResult{}, err
+		}
+		s.challenges[id] = binding
+	}
+	return s.challengeViewLocked(id)
 }
 
 func (s *Service) challengeLocked(id string) (*boundOnlineChallenge, error) {
@@ -138,7 +146,9 @@ func (s *Service) challengeViewLocked(id string) (OnlineChallengeResult, error) 
 	if status == online.ChallengeWaiting {
 		status = "waiting_verification"
 	}
-	if status == online.ChallengeCompleted {
+	if status == online.ChallengeCompleted && b.verificationOnly() {
+		status = "verified"
+	} else if status == online.ChallengeCompleted {
 		status = "ready"
 		if b.continuationID != "" {
 			job, ok := s.queue.Get(b.continuationID)
@@ -223,7 +233,7 @@ func (s *Service) resumeOnlineChallenge(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	status := http.StatusAccepted
-	if view.Status == "waiting_verification" {
+	if view.Status == "waiting_verification" || view.Status == "verified" {
 		status = http.StatusOK
 	}
 	httpapi.JSON(w, status, httpapi.Response{Success: true, Data: view})
@@ -245,11 +255,11 @@ func (s *Service) resumeChallenge(ctx context.Context, id string, v online.Verif
 		return OnlineChallengeResult{}, errChallengeBusy
 	}
 	b.busy = true
-	needsDownload := !b.cached && b.unpersisted == nil
+	needsResume := !b.cached && b.unpersisted == nil
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); b.busy = false; s.mu.Unlock() }()
 	var result online.DownloadResult
-	if needsDownload {
+	if needsResume {
 		runCtx, cancel := onlineLifetime(ctx, b.lifetime)
 		result, err = b.client.Resume(runCtx, id, v)
 		cancel()
@@ -268,8 +278,11 @@ func (s *Service) resumeChallenge(ctx context.Context, id string, v online.Verif
 		}
 		return OnlineChallengeResult{}, err
 	}
+	if b.verificationOnly() {
+		return s.challengeViewLocked(id)
+	}
 	if !b.cached {
-		if needsDownload {
+		if needsResume {
 			b.unpersisted = &result
 		}
 		if err := state.Write(s.challengeCachePath(id), b.unpersisted); err != nil {
@@ -318,6 +331,9 @@ func (s *Service) cancelChallenge(id string) (OnlineChallengeResult, error) {
 	}
 	if !b.cancelled {
 		if view.Challenge.State == online.ChallengeCompleted {
+			if b.verificationOnly() {
+				return OnlineChallengeResult{}, online.ErrChallengeState
+			}
 			if b.continuationID != "" {
 				job, found := s.queue.Get(b.continuationID)
 				if !found {

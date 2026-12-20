@@ -56,3 +56,6 @@ summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset
 .subtitle-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; padding: 12px; background: var(--surface-recessed); border-radius: 10px; }
 
 .settings-modal .settings-save-bar { bottom: 0; }
+.local-model-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.local-model-row > .field { flex: 1 1 220px; }
+.local-model-actions { min-height: 34px; padding-bottom: 1px; }

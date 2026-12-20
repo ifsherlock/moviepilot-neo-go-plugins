@@ -4,12 +4,66 @@ import { describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
 import { ProviderEditor } from '../src/components/ProviderEditor'
 import type { ProviderConfig } from '../src/types'
-import { bodyOf, combinedConfig, connect } from './fixtures'
+import { bodyOf, combinedConfig, connect, waitingChallenge } from './fixtures'
 
 function Draft({ initial }: { initial: Record<string, ProviderConfig> }) {
   const [providers, setProviders] = useState(initial)
   return <ProviderEditor providers={providers} onChange={setProviders} />
 }
+
+describe('设置中的 SubHD 公众号验证', () => {
+  const provider = { enabled: true, user_agent: 'Saved Browser/120.0' }
+  const start = '/online/subhd/verify'
+  const button = () => screen.getByRole('button', { name: '开始验证' })
+
+  it('已有授权仅检查当前会话，不发送草稿或创建任务', async () => {
+    const fetch = connect(() => ({ status: 'verified' }))
+    render(<Draft initial={{ subhd: provider }} />)
+    expect(fetch).not.toHaveBeenCalled()
+    fireEvent.click(button())
+    expect((await screen.findByText('已验证')).parentElement).toHaveTextContent('公众号验证')
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(fetch.mock.calls[0][0]).toBe(start)
+    expect(bodyOf(fetch.mock.calls[0])).toEqual({})
+    expect(window.mpPluginBridge!.toast.success).toHaveBeenCalledWith('SubHD 已验证，当前会话有效。')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('未搜索也能从设置获取数字，等待站点确认后仅完成授权', async () => {
+    const waiting = { ...waitingChallenge(), job_id: '' }
+    let checks = 0
+    const fetch = connect(path => {
+      if (path === start || path === '/online/challenges/c1') return waiting
+      if (path === '/online/challenges/c1/resume') return ++checks === 1 ? waiting : { ...waiting, status: 'verified' }
+      throw new Error('意外请求 ' + path)
+    })
+    render(<Draft initial={{ subhd: provider }} />)
+    fireEvent.click(button())
+    expect(await screen.findByLabelText('公众号验证数字')).toHaveTextContent(/^001234$/)
+    expect(screen.getByRole('dialog', { name: 'SubHD 公众号验证' })).toBeInTheDocument()
+    expect(screen.queryByText(/继续这次字幕下载与写入/)).not.toBeInTheDocument()
+    const check = screen.getByRole('button', { name: '检查验证状态' })
+    fireEvent.click(check)
+    await screen.findByText('站点尚未确认验证完成，请完成后再次检查。')
+    expect(window.mpPluginBridge!.toast.success).not.toHaveBeenCalled()
+    fireEvent.click(check)
+    await screen.findByText('已验证')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(window.mpPluginBridge!.toast.success).toHaveBeenCalledOnce()
+    expect(window.mpPluginBridge!.toast.info).not.toHaveBeenCalled()
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([start, '/online/challenges/c1', '/online/challenges/c1/resume', '/online/challenges/c1/resume'])
+  })
+
+  it('拒绝将普通搜索结果当成授权，错误后仍可重试', async () => {
+    connect(() => ({ candidates: [], errors: {} }))
+    render(<Draft initial={{ subhd: provider }} />)
+    fireEvent.click(button())
+    await waitFor(() => expect(window.mpPluginBridge!.toast.error).toHaveBeenCalledWith('SubHD 未返回有效的公众号验证状态，请重试。'))
+    expect(screen.queryByText(/SubHD 未返回有效的公众号验证状态/)).not.toBeInTheDocument()
+    expect(window.mpPluginBridge!.toast.success).not.toHaveBeenCalled()
+    expect(button()).toBeEnabled()
+  })
+})
 
 describe('SubHD 浏览器 User-Agent', () => {
   it('首次填入真实值，重渲染保留手填或清空，只有按钮重新读取', async () => {

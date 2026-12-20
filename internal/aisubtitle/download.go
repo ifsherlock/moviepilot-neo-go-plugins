@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,16 +58,18 @@ func (s *Service) submitModel(ctx context.Context, req ModelDownloadRequest) (jo
 	if err := ctx.Err(); err != nil {
 		return jobqueue.Job{}, err
 	}
-	p, err := s.config().profile(req.ProfileID)
-	if err != nil {
-		return jobqueue.Job{}, err
-	}
-	if p.Transcription.Engine != "whisper_cpp" {
-		return jobqueue.Job{}, fmt.Errorf("当前profile不是whisper_cpp引擎")
-	}
-	req.ProfileID = p.ID
-	if req.Model == "" {
-		req.Model = p.Transcription.Model
+	if req.ProfileID != "" || req.Model == "" {
+		p, err := s.config().profile(req.ProfileID)
+		if err != nil {
+			return jobqueue.Job{}, err
+		}
+		if p.Transcription.Engine != "whisper_cpp" {
+			return jobqueue.Job{}, fmt.Errorf("当前profile不是whisper_cpp引擎")
+		}
+		req.ProfileID = p.ID
+		if req.Model == "" {
+			req.Model = p.Transcription.Model
+		}
 	}
 	if !knownModel(req.Model) {
 		return jobqueue.Job{}, fmt.Errorf("不支持下载该模型ID，请为自定义模型设置model_path")
@@ -87,7 +89,28 @@ func (s *Service) submitModel(ctx context.Context, req ModelDownloadRequest) (jo
 	}
 	// The request payload stores a model name; the managed destination is never caller-selected.
 	fingerprint := sha256.Sum256([]byte(req.Model + "\x00" + req.URL + "\x00" + req.SHA256))
-	return s.jobs.Submit(downloadModelKind, "model:"+hex.EncodeToString(fingerprint[:]), req)
+	key := "model:" + hex.EncodeToString(fingerprint[:])
+	// Queue keys survive completion. Concurrent reinstalls must share the same next key.
+	for _, prev := range slices.Backward(s.jobs.List()) {
+		if prev.Kind != downloadModelKind || (prev.Key != key && !strings.HasPrefix(prev.Key, key+":")) {
+			continue
+		}
+		switch prev.State {
+		case jobqueue.Queued, jobqueue.Running:
+			return prev, nil
+		case jobqueue.Completed:
+			_, err := checkModelFile(s.managedModelPath(req.Model))
+			if err == nil {
+				return prev, nil
+			}
+			if errors.Is(err, os.ErrPermission) {
+				return jobqueue.Job{}, err
+			}
+		}
+		key += ":" + prev.ID
+		break
+	}
+	return s.jobs.Submit(downloadModelKind, key, req)
 }
 func (s *Service) downloadModelHTTP(w http.ResponseWriter, r *http.Request) {
 	var req ModelDownloadRequest
@@ -176,8 +199,8 @@ func (s *Service) downloadModel(ctx context.Context, job jobqueue.Job, report jo
 			if total+int64(n) > cfg.ModelMaxBytes {
 				return nil, fmt.Errorf("模型超过model_max_bytes限制")
 			}
-			if len(header) < 4 {
-				header = append(header, buffer[:min(n, 4-len(header))]...)
+			if len(header) < len(ggmlMagic) {
+				header = append(header, buffer[:min(n, len(ggmlMagic)-len(header))]...)
 			}
 			if _, err = writer.Write(buffer[:n]); err != nil {
 				return nil, err
@@ -204,7 +227,7 @@ func (s *Service) downloadModel(ctx context.Context, job jobqueue.Job, report jo
 			return nil, fmt.Errorf("模型下载中断: %s", toolURLRE.ReplaceAllString(readErr.Error(), "[model URL]"))
 		}
 	}
-	if string(header) != "lmgg" {
+	if string(header) != ggmlMagic {
 		return nil, fmt.Errorf("下载内容不是whisper.cpp GGML模型")
 	}
 	if response.ContentLength >= 0 && total != response.ContentLength {
@@ -228,7 +251,7 @@ func (s *Service) downloadModel(ctx context.Context, job jobqueue.Job, report jo
 	if err = report(jobqueue.Progress{Percent: 99, Stage: "model_publish", Message: "模型下载完整，发布到私有模型目录"}); err != nil {
 		return nil, err
 	}
-	destination := filepath.Join(s.modelDir, "ggml-"+req.Model+".bin")
+	destination := s.managedModelPath(req.Model)
 	if err = os.Rename(temporary, destination); err != nil {
 		return nil, err
 	}

@@ -4,6 +4,16 @@ import type { Job, OnlineChallengeResult } from './types'
 
 export const challengePath = (id: string) => '/online/challenges/' + encodeURIComponent(id)
 
+export async function startSubHDVerification() {
+  const view = await request<Partial<OnlineChallengeResult>>('/online/subhd/verify', {})
+  if (view?.status === 'verified') return { status: 'verified' } as const
+  if (view?.status === 'waiting_verification' && view.challenge_id && view.challenge?.id === view.challenge_id &&
+    view.challenge.kind === 'wechat' && /^[0-9]{6}$/.test(view.challenge.code || '') && !view.job_id) {
+    return { status: 'waiting_verification', id: view.challenge_id } as const
+  }
+  throw new Error(view?.challenge?.error || 'SubHD 未返回有效的公众号验证状态，请重试。')
+}
+
 // Queue attempts keep their original waiting snapshot; the challenge owns the live outcome.
 export async function loadOnlineJobs(): Promise<Job[]> {
   const jobs = listOf(await request<Job[]>('/jobs'))

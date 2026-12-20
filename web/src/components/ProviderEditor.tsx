@@ -1,8 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { Button, DangerConfirmDialog, EmptyState, Input, SectionHeader, Select, SettingRow, Switch, Well } from '../ui'
+import { Badge, Button, DangerConfirmDialog, EmptyState, Input, SectionHeader, Select, SettingRow, Switch, Well } from '../ui'
+import { useAction } from '../hooks'
+import { notify } from '../messages'
+import { startSubHDVerification } from '../onlineChallenges'
+import { OnlineVerificationDialog } from './OnlineVerificationDialog'
 import { PROVIDERS, type ProviderConfig } from '../types'
 import { Field } from './Common'
+
+function SubHDVerification({ enabled }: { enabled: boolean }) {
+  const action = useAction()
+  const [challengeId, setChallengeId] = useState('')
+  const [verified, setVerified] = useState(false)
+  const start = async () => {
+    setVerified(false)
+    const result = await action.run(startSubHDVerification, '')
+    if (!result.ok) return
+    if (result.data.status === 'verified') {
+      setVerified(true)
+      void notify('success', 'SubHD 已验证，当前会话有效。')
+      return
+    }
+    setChallengeId(result.data.id)
+  }
+  return <>
+    <SettingRow title={<span className="row">公众号验证{verified && <Badge tone="ok">已验证</Badge>}</span>}
+      description={enabled ? '搜索无需验证。可提前验证，也可在下载时验证。修改配置后请先保存。' : '请先启用 SubHD 并保存配置。'}
+      control={<Button variant="secondary" size="sm" loading={action.busy} disabled={!enabled || action.busy} onClick={() => void start()}>开始验证</Button>} />
+    {challengeId && <OnlineVerificationDialog id={challengeId} verificationOnly onClose={() => setChallengeId('')}
+      onOutcome={view => setVerified(view.status === 'verified')} />}
+  </>
+}
+
 export function ProviderEditor({ providers, onChange }: { providers: Record<string, ProviderConfig>; onChange: (providers: Record<string, ProviderConfig>) => void }) {
   const [newId, setNewId] = useState('')
   const [remove, setRemove] = useState<string>()
@@ -30,6 +59,7 @@ export function ProviderEditor({ providers, onChange }: { providers: Record<stri
         {key === 'opensubtitles' && <><Field label="用户名">{id => <Input id={id} autoComplete="off" value={provider.username || ''} onChange={event => update(key, { username: event.target.value })} />}</Field><Field label="密码" hint={provider.password_configured ? '已配置；留空保留。' : '下载字幕需要登录凭据。'}>{id => <Input id={id} type="password" autoComplete="new-password" value={provider.password || ''} onChange={event => update(key, { password: event.target.value })} />}</Field></>}
         {key === 'subdl' && <Field label="下载地址" hint="留空使用默认下载源。">{id => <Input id={id} type="url" value={provider.download_base_url || ''} onChange={event => update(key, { download_base_url: event.target.value })} />}</Field>}</div>
         {key === 'subhd' && <Field label="浏览器 User-Agent" hint="首次自动读取，保存后固定；可重新获取。">{id => <div className="row"><Input id={id} className="mono" value={provider.user_agent || ''} autoComplete="off" onChange={event => update(key, { user_agent: event.target.value })} /><Button variant="secondary" onClick={() => update(key, { user_agent: navigator.userAgent })}>使用当前浏览器</Button></div>}</Field>}
+        {key === 'subhd' && <SubHDVerification key={JSON.stringify([provider.enabled, provider.base_url, provider.user_agent])} enabled={provider.enabled === true} />}
         {key === 'subtitlecat' && <SettingRow title="包含已有翻译字幕" control={<Switch aria-label="包含已有翻译字幕" checked={!!provider.include_translations} onCheckedChange={include_translations => update(key, { include_translations })} />} />}
       </Well>
     })}

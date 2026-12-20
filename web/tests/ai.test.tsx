@@ -52,18 +52,6 @@ describe('合并后的AI接口', () => {
     await waitFor(() => expect(fetch.mock.calls.some(call => call[0] === '/ai/test_model')).toBe(true))
     expect(bodyOf(fetch.mock.calls.find(call => call[0] === '/ai/test_model')!)).toEqual({ profile_id: 'default', kind: 'transcription' })
   })
-  it('本地模型下载只提交已保存方案并报告入队', async () => {
-    const fetch = connect(() => ({ ...job, kind: 'download_model' }))
-    const props = { profileId: 'local', kind: 'transcription' as const, value: { ...profile.transcription, engine: 'whisper_cpp' as const, model: 'base' }, onChange: vi.fn() }
-    const view = render(<EndpointEditor {...props} saved={false} />)
-    expect(screen.getByRole('button', { name: '下载识别模型' })).toBeDisabled()
-    expect(screen.queryByLabelText('语音识别接口密钥')).not.toBeInTheDocument()
-    view.rerender(<EndpointEditor {...props} saved />)
-    fireEvent.click(screen.getByRole('button', { name: '下载识别模型' }))
-    await waitFor(() => expect(window.mpPluginBridge!.toast.info).toHaveBeenCalledWith('模型下载已加入 AI 队列，可在队列与历史中查看。'))
-    expect(fetch.mock.calls[0][0]).toBe('/ai/models/download')
-    expect(bodyOf(fetch.mock.calls[0])).toEqual({ profile_id: 'local', model: 'base' })
-  })
   it('AI任务详情、重试和回写通知使用统一前缀', async () => {
     const fetch = connect(path => path === '/ai/jobs' ? [{ ...job, kind: 'generate_subtitle', state: 'failed', error: '服务忙' }] : path === '/ai/jobs/job-1' ? { ...job, kind: 'generate_subtitle', state: 'failed', error: '详情错误', result: { warnings: ['这是任务详情'] } } : path.startsWith('/ai/jobs?') ? [] : {})
     render(<JobsPanel revision={0} active initialView="ai" />)
@@ -97,7 +85,7 @@ describe('合并后的AI接口', () => {
     render(<EndpointEditor profileId="default" kind="transcription" value={profile.transcription} onChange={onChange} saved />)
     fireEvent.keyDown(screen.getByRole('combobox', { name: '识别引擎' }), { key: 'ArrowDown' })
     fireEvent.click(await screen.findByRole('option', { name: '本地 whisper.cpp' }))
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ engine: 'whisper_cpp', model: '', model_path: '', threads: 0 }))
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ engine: 'whisper_cpp', model: 'base', model_path: '', threads: 0 }))
   })
 
   it('根业务关闭时AI配置即使启用也不可生成，不请求AI接口', () => {

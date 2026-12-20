@@ -6,15 +6,18 @@ import (
 	"strings"
 )
 
-func (c *Client) runSubHD(ctx context.Context, step *subhdStep, v Verification) (DownloadResult, *verificationPending, error) {
+func (c *Client) enterSubHD(ctx context.Context) error {
 	// Preparing a download sets short-lived, session-wide cookies on SubHD.
 	// Hold this only for network work; a human wait releases the lane.
 	select {
 	case c.subhdGate <- struct{}{}:
-		defer func() { <-c.subhdGate }()
+		return nil
 	case <-ctx.Done():
-		return DownloadResult{}, nil, ctx.Err()
+		return ctx.Err()
 	}
+}
+
+func (c *Client) runSubHDLocked(ctx context.Context, step *subhdStep, v Verification) (DownloadResult, *verificationPending, error) {
 	if step.awaitingWechat {
 		verified, err := c.subhdWechatStatus(ctx, step.downURL)
 		if err != nil {
@@ -22,6 +25,9 @@ func (c *Client) runSubHD(ctx context.Context, step *subhdStep, v Verification) 
 		}
 		if !verified {
 			return DownloadResult{}, subhdWechatPrompt(step), nil
+		}
+		if step.verifyOnly {
+			return DownloadResult{}, nil, nil
 		}
 		step.awaitingWechat = false
 		// Human confirmation may outlive the prepared page. The authorization
@@ -49,7 +55,7 @@ func (c *Client) runSubHD(ctx context.Context, step *subhdStep, v Verification) 
 					continue
 				}
 				link, _ := parseHTTP(raw)
-				if match := subhdPath.FindStringSubmatch(link.Path); sameOrigin(raw, c.cfg.SubHD.BaseURL) && len(match) > 0 && match[1] == "down" {
+				if match := subhdPath.FindStringSubmatch(link.Path); sameOrigin(raw, c.cfg.SubHD.BaseURL) && len(match) > 0 && match[1] == "down" && link.RawQuery == "" && link.Fragment == "" {
 					step.downURL = raw
 					break
 				}
@@ -133,6 +139,14 @@ func (c *Client) runSubHD(ctx context.Context, step *subhdStep, v Verification) 
 			return DownloadResult{}, p, nil
 		}
 		return DownloadResult{}, nil, sourceError(SubHD, "download rejected", ErrProtocol)
+	}
+	if step.verifyOnly {
+		// A file link alone says nothing about the lifetime of the WeChat grant.
+		verified, err := c.subhdWechatStatus(ctx, step.downURL)
+		if err == nil && !verified {
+			err = sourceError(SubHD, "站点未提供公众号验证，请稍后重试", ErrProtocol)
+		}
+		return DownloadResult{}, nil, err
 	}
 	value, err := subhdDownloadLink(payload, 0)
 	if err != nil {

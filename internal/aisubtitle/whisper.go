@@ -38,37 +38,55 @@ func (s *Service) acquireCPU(ctx context.Context, n int) (func(), error) {
 		}
 	}
 }
+func (s *Service) managedModelPath(name string) string {
+	return filepath.Join(s.modelDir, "ggml-"+name+".bin")
+}
+
 func (s *Service) localModel(e Endpoint) (string, error) {
 	file := e.ModelPath
 	if file == "" {
 		if !knownModel(e.Model) {
 			return "", fmt.Errorf("未识别模型ID，请设置model_path")
 		}
-		file = filepath.Join(s.modelDir, "ggml-"+e.Model+".bin")
+		file = s.managedModelPath(e.Model)
 	}
-	info, err := os.Stat(file)
+	_, err := checkModelFile(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("本地模型不存在，请先下载或配置model_path")
 	}
 	if err != nil {
 		return "", err
 	}
-	if !info.Mode().IsRegular() || info.Size() < 4 {
-		return "", fmt.Errorf("本地模型不是有效文件")
+	return file, nil
+}
+
+const ggmlMagic = "lmgg"
+
+func checkModelFile(file string) (int64, error) {
+	info, err := os.Stat(file)
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("本地模型不是有效文件")
+	}
+	size := info.Size()
+	if size < int64(len(ggmlMagic)) {
+		return size, fmt.Errorf("本地模型不是有效文件")
 	}
 	model, err := os.Open(file)
 	if err != nil {
-		return "", err
+		return size, err
 	}
-	header := make([]byte, 4)
+	header := make([]byte, len(ggmlMagic))
 	_, readErr := io.ReadFull(model, header)
 	if err = errors.Join(readErr, model.Close()); err != nil {
-		return "", err
+		return size, err
 	}
-	if string(header) != "lmgg" {
-		return "", fmt.Errorf("模型必须为whisper.cpp GGML格式，不能直接复用faster-whisper/CTranslate2权重")
+	if string(header) != ggmlMagic {
+		return size, fmt.Errorf("模型必须为whisper.cpp GGML格式，不能直接复用faster-whisper/CTranslate2权重")
 	}
-	return file, nil
+	return size, nil
 }
 func whisperLanguage(language string) string {
 	language = strings.ToLower(strings.TrimSpace(language))

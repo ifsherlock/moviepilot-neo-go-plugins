@@ -21,8 +21,8 @@ const (
 
 // Challenge describes a real server gate. Content is untrusted source content,
 // not HTML to inject into a page; render SVG in a sandbox or show PageURL.
-// No token/cookie is exposed by this object. Completed means valid file bytes
-// were retrieved, not that a user pressed a confirmation button.
+// Completed requires valid file bytes for downloads or a confirmed WeChat
+// status for settings. Neither flow exposes the private session.
 type Challenge struct {
 	ID          string    `json:"id"`
 	Provider    string    `json:"provider"`
@@ -97,6 +97,9 @@ func (c *Client) addChallenge(step subhdStep, p verificationPending) (Challenge,
 		delete(c.challenges, oldest)
 	}
 	view := Challenge{ID: hex.EncodeToString(id[:]), Provider: SubHD, Candidate: step.item, State: ChallengeWaiting, CreatedAt: now, ExpiresAt: now.Add(c.cfg.ChallengeTTL)}
+	if !step.codeExpiresAt.IsZero() && step.codeExpiresAt.Before(view.ExpiresAt) {
+		view.ExpiresAt = step.codeExpiresAt
+	}
 	updateChallenge(&view, p)
 	c.challenges[view.ID] = &challengeRun{view: view, step: step}
 	return view, nil
@@ -153,7 +156,7 @@ func (c *Client) CancelChallenge(id string) error {
 
 // Resume retries the same real protocol with user-provided captcha/session data.
 // A repeated ChallengeError keeps the same ID waiting. Completion requires a
-// successful server response and a valid bounded download. Caller cancellation
+// confirmed WeChat status or a valid bounded download. Caller cancellation
 // marks this challenge cancelled; ordinary protocol/network errors mark it failed.
 func (c *Client) Resume(ctx context.Context, id string, v Verification) (DownloadResult, error) {
 	if ctx == nil {
@@ -181,6 +184,10 @@ func (c *Client) Resume(ctx context.Context, id string, v Verification) (Downloa
 		c.mu.Unlock()
 		return DownloadResult{}, ErrChallengeState
 	}
+	if run.step.verifyOnly && (len(v.Cookies) != 0 || v.CaptchaCode != "") {
+		c.mu.Unlock()
+		return DownloadResult{}, ErrProtocol
+	}
 	if err := c.verifyInput(v); err != nil {
 		c.mu.Unlock()
 		return DownloadResult{}, err
@@ -191,7 +198,13 @@ func (c *Client) Resume(ctx context.Context, id string, v Verification) (Downloa
 	step := run.step
 	c.mu.Unlock()
 	defer cancel()
-	result, pending, err := c.runSubHD(runCtx, &step, v)
+	var result DownloadResult
+	var pending *verificationPending
+	err := c.enterSubHD(runCtx)
+	if err == nil {
+		defer func() { <-c.subhdGate }()
+		result, pending, err = c.runSubHDLocked(runCtx, &step, v)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	run.cancel = nil

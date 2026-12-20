@@ -80,7 +80,7 @@ func (s *Service) aiRoutes() {
 	handler := http.StripPrefix("/ai", s.ai)
 	for _, route := range []string{
 		"GET /ai/jobs", "GET /ai/jobs/{id}", "POST /ai/jobs/{id}/{operation}",
-		"GET /ai/models", "POST /ai/models/download", "POST /ai/test_model",
+		"GET /ai/models", "GET /ai/models/local", "POST /ai/models/download", "POST /ai/test_model",
 	} {
 		s.mux.Handle(route, handler)
 	}

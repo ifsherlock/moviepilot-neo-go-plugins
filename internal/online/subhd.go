@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var subhdPath = regexp.MustCompile(`^/(a|down)/([A-Za-z0-9_-]+)$`)
@@ -108,6 +109,8 @@ type subhdStep struct {
 	pageURL, downURL, sid string
 	wechatCode            string
 	awaitingWechat        bool
+	verifyOnly            bool
+	codeExpiresAt         time.Time
 }
 type verificationPending struct{ kind, pageURL, message, content, contentType, code string }
 
@@ -123,22 +126,58 @@ func (c *Client) downloadSubHD(ctx context.Context, item Candidate) (DownloadRes
 	if err != nil || !sameOrigin(raw, c.cfg.SubHD.BaseURL) || !subhdPath.MatchString(u.Path) || u.RawQuery != "" || u.Fragment != "" {
 		return DownloadResult{}, sourceError(SubHD, "subtitle page URL", ErrProtocol)
 	}
-	step := subhdStep{item: item, pageURL: raw}
-	result, pending, err := c.runSubHD(ctx, &step, Verification{})
+	return c.startSubHD(ctx, subhdStep{item: item, pageURL: raw})
+}
+
+func (c *Client) startSubHD(ctx context.Context, step subhdStep) (DownloadResult, error) {
+	if err := c.enterSubHD(ctx); err != nil {
+		return DownloadResult{}, err
+	}
+	defer func() { <-c.subhdGate }()
+	if step.verifyOnly {
+		verified, err := c.subhdWechatStatus(ctx, c.cfg.SubHD.BaseURL+"/")
+		if err != nil || verified {
+			return DownloadResult{}, err
+		}
+		active, settingsOnly := c.activeWechat()
+		if settingsOnly {
+			return DownloadResult{}, &ChallengeError{Challenge: active}
+		}
+		if active.ID != "" {
+			step.codeExpiresAt = active.ExpiresAt
+			return DownloadResult{}, c.waitSubHD(ctx, step, verificationPending{kind: active.Kind, pageURL: active.PageURL, code: active.Code})
+		}
+		step.pageURL, err = c.subhdVerificationPage(ctx)
+		if err != nil {
+			return DownloadResult{}, err
+		}
+	}
+	result, pending, err := c.runSubHDLocked(ctx, &step, Verification{})
 	if err != nil {
 		return DownloadResult{}, err
 	}
 	if pending != nil {
-		if err := ctx.Err(); err != nil {
-			return DownloadResult{}, err
-		}
-		challenge, err := c.addChallenge(step, *pending)
-		if err != nil {
-			return DownloadResult{}, err
-		}
-		return DownloadResult{}, &ChallengeError{Challenge: challenge}
+		return DownloadResult{}, c.waitSubHD(ctx, step, *pending)
 	}
 	return result, nil
+}
+
+func (c *Client) waitSubHD(ctx context.Context, step subhdStep, pending verificationPending) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if step.verifyOnly {
+		if pending.kind != "wechat" || !wechatCode.MatchString(pending.code) {
+			return sourceError(SubHD, "站点要求其他人工验证，请从字幕下载页处理", ErrProtocol)
+		}
+		step.awaitingWechat, step.wechatCode, step.downURL = true, pending.code, pending.pageURL
+		pending = *subhdWechatPrompt(&step)
+	}
+	challenge, err := c.addChallenge(step, pending)
+	if err != nil {
+		return err
+	}
+	return &ChallengeError{Challenge: challenge}
 }
 
 func (c *Client) subhdPage(ctx context.Context, raw, referer string) (string, *verificationPending, error) {

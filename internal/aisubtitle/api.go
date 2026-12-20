@@ -30,6 +30,7 @@ func (s *Service) routes() {
 	s.mux.HandleFunc("GET /jobs/{id}", s.jobHTTP)
 	s.mux.HandleFunc("POST /jobs/{id}/{operation}", s.controlHTTP)
 	s.mux.HandleFunc("GET /models", s.modelsHTTP)
+	s.mux.HandleFunc("GET /models/local", s.localModelsHTTP)
 	s.mux.HandleFunc("POST /models/download", s.downloadModelHTTP)
 	s.mux.HandleFunc("POST /test_model", s.testModelHTTP)
 }
