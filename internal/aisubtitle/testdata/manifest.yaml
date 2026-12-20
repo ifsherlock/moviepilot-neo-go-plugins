@@ -1,0 +1,51 @@
+api_version: 1
+id: AISubtitle
+name: AI字幕
+version: 0.1.3
+runtime: binary
+binary: ./ai-subtitle
+storage_namespace: AISubtitle
+description: AI 模块的协议测试夹具，不参与发行。
+author: ifsherlock
+author_url: https://github.com/ifsherlock/hyrule-subtitle-master
+min_core_version: v1.0.8
+auth_level: 2
+permissions:
+  - kv:read
+  - kv:write
+  - config:read
+  - config:write
+  - storage:read
+  - storage:write
+  - transfer:read
+  - mediaserver:read
+  - mediaserver:write
+  - ui:esm
+requires:
+  binaries: [ffmpeg, ffprobe]
+resources:
+  max_memory_mb: 1024
+http_proxy:
+  enabled: true
+  max_body_mb: 64
+  max_concurrency: 8
+  routes:
+    - {prefix: /ping, min_role: user}
+    - {prefix: /status, min_role: admin}
+    - {prefix: /config, min_role: admin}
+    - {prefix: /directories, min_role: admin}
+    - {prefix: /media, min_role: admin}
+    - {prefix: /generate, min_role: admin}
+    - {prefix: /jobs, min_role: admin}
+    - {prefix: /models, min_role: admin}
+    - {prefix: /test_model, min_role: admin}
+events: [transfer.complete]
+exports: [generate_subtitle, status, jobs, cancel, retry]
+cron_jobs:
+  - {id: catchup_transfers, name: 补拉整理事件, expr: "*/15 * * * *"}
+ui:
+  mode: esm
+  iframe_entry: ui/iframe.html
+  mount_protocol: iframe
+sidebar_nav:
+  - {nav_key: main, title: AI字幕, icon: subtitles, section: organize, permission: admin, order: 82}

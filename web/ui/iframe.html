@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN" data-theme-pending>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>字幕工作台</title>
+<style>
+/* 宿主主题到达前保持透明，不能让设计令牌的默认深色参与首帧绘制。 */
+html[data-theme-pending] { color-scheme: normal !important; background: transparent !important; }
+html[data-theme-pending] body, html[data-theme-pending] #root { background: transparent !important; }
+html[data-theme-pending] #root { visibility: hidden; }
+.startup-error { visibility: visible; color-scheme: light dark; color: CanvasText; background: Canvas; padding: 16px; }
+</style>
+</head>
+<body><div id="root"></div><script type="module" src="../src/main.tsx"></script></body>
+</html>

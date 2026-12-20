@@ -1,0 +1,45 @@
+name: Plugin checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v7
+
+      - name: Check out Neo-Go build tools and host UI
+        uses: actions/checkout@v7
+        with:
+          repository: 4Nest/moviepilot-neo-go
+          ref: f93a23651001495fa57f1574bcd5e0e33a586cf4
+          path: .runtime/neo-core
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "24.18.0"
+
+      - name: Install host UI dependencies
+        run: npm install --prefix .runtime/neo-core/web --no-package-lock --no-audit --no-fund
+
+      - name: Build official plugin packer
+        run: |
+          cd .runtime/neo-core
+          GOWORK=off CGO_ENABLED=0 go build -trimpath -o "$GITHUB_WORKSPACE/.runtime/mp-plugin-pack" ./cmd/mp-plugin-pack
+
+      - name: Run tests, validate, and pack all supported architectures
+        run: MP_PLUGIN_PACK="$GITHUB_WORKSPACE/.runtime/mp-plugin-pack" NEO_HOST_WEB="$GITHUB_WORKSPACE/.runtime/neo-core/web" PLUGIN_BASE_URL="https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/ci" bash scripts/build.sh

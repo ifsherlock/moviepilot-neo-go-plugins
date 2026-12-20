@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "name": "ifsherlock Plugin Registry",
+  "updated_at": "2026-12-20T21:02:51Z",
+  "plugins": [
+    {
+      "id": "HyruleSubtitle",
+      "name": "海拉鲁字幕大师",
+      "version": "0.2.3",
+      "api_version": 1,
+      "runtime": "binary",
+      "description": "原生字幕上传、匹配、在线搜索、调轴与 AI 识别翻译，统一管理和写回字幕。",
+      "author": "ifsherlock",
+      "author_url": "https://github.com/ifsherlock/hyrule-subtitle-master",
+      "min_core_version": "1.0.8",
+      "permissions": [
+        "kv:read",
+        "kv:write",
+        "config:read",
+        "config:write",
+        "storage:read",
+        "storage:write",
+        "transfer:read",
+        "media:recognize",
+        "metadata:read",
+        "mediaserver:read",
+        "mediaserver:write",
+        "ui:esm"
+      ],
+      "requires": {
+        "binaries": [
+          "ffmpeg",
+          "ffprobe"
+        ]
+      },
+      "artifacts": {
+        "darwin/arm64": {
+          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.3/HyruleSubtitle-0.2.3-darwin-arm64.tar.gz",
+          "sha256": "8f7b86eeeb745b92be5b7a2089a9d3ec4ddbc2b129b4930a7e556724c9fa0da5",
+          "size": 5274349
+        },
+        "linux/amd64": {
+          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.3/HyruleSubtitle-0.2.3-linux-amd64.tar.gz",
+          "sha256": "f3756025199044da22a48765423caba4e7536f06a2dfb0c7a533929699073579",
+          "size": 5575302
+        },
+        "linux/arm/v7": {
+          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.3/HyruleSubtitle-0.2.3-linux-armv7.tar.gz",
+          "sha256": "6815a45ed57e9a1db2a0eabc18fb6a30862f247f76f60a7cc148dd6b3eeb50b4",
+          "size": 5376817
+        },
+        "linux/arm64": {
+          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.3/HyruleSubtitle-0.2.3-linux-arm64.tar.gz",
+          "sha256": "87797c289cc3ac7bfb31ce86e664e6fca1ced5ebbf85e795a2eef81c40d88314",
+          "size": 5114803
+        }
+      }
+    }
+  ]
+}

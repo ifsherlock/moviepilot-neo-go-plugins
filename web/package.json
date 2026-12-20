@@ -1,0 +1,13 @@
+{
+  "name": "neo-subtitle-workbench",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/run.mjs build",
+    "typecheck": "node scripts/run.mjs typecheck",
+    "test": "node scripts/run.mjs test",
+    "check": "node scripts/run.mjs check",
+    "dev": "node scripts/run.mjs dev"
+  }
+}

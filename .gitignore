@@ -1,0 +1,17 @@
+dist/
+.runtime/
+.local/
+internal/archiveio/check.mod
+internal/archiveio/check.sum
+node_modules/
+web/dist/
+coverage*
+*.test
+*.exe
+go.work
+go.work.sum
+product.md
+*_product.md
+progress.json
+/hyrule-subtitle
+/ui/
