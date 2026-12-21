@@ -1,6 +1,7 @@
-/* 首页填满 iframe 的真实视口，滚动只发生在资源区，不依赖宿主页头高度。 */
-html, body, #root { block-size: 100%; }
-.workbench.catalog-workbench { block-size: 100%; min-block-size: 0; padding-block-start: 8px; }
+/* 旧宿主没有可用高度时按自然内容排版，避免将 iframe 的初始高度当作内容高度。 */
+html, body, #root { block-size: auto; }
+.workbench { min-block-size: var(--mp-panel-available-height, 0px); }
+.workbench.catalog-workbench { block-size: var(--mp-panel-available-height, auto); padding-block-start: 8px; }
 .catalog-workbench > * { flex-shrink: 0; }
 .catalog-workbench > .catalog-home-slot:not([hidden]) { display: flex; flex: 1; min-block-size: 0; }
 .catalog-home { display: flex; flex-direction: column; flex: 1; min-width: 0; min-block-size: 0; gap: 8px; }
