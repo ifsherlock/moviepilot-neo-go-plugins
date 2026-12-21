@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path"
 	"strconv"
+	"time"
 
 	"github.com/4Nest/moviepilot-neo-go/pkg/pluginsdk"
 	"github.com/ifsherlock/hyrule-subtitle-master/internal/contract"
@@ -83,7 +84,10 @@ func (s *Service) OnEvent(_ context.Context, event pluginsdk.PluginEvent) error 
 	_, err := s.queue.Submit("catchup", key, map[string]any{})
 	return err
 }
-func (s *Service) OnCron(_ context.Context, id string) error {
+func (s *Service) OnCron(ctx context.Context, id string) error {
+	if id == "subhd_renewal" {
+		return s.remindSubHD(ctx, time.Now(), 5*time.Second)
+	}
 	if id != "catchup_transfers" {
 		return fmt.Errorf("未知定时任务: %s", id)
 	}

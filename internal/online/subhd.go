@@ -110,9 +110,12 @@ type subhdStep struct {
 	wechatCode            string
 	awaitingWechat        bool
 	verifyOnly            bool
+	renewal               *Client
 	codeExpiresAt         time.Time
 }
 type verificationPending struct{ kind, pageURL, message, content, contentType, code string }
+
+func (step *subhdStep) currentPage() string { return first(step.downURL, step.pageURL) }
 
 func (c *Client) downloadSubHD(ctx context.Context, item Candidate) (DownloadResult, error) {
 	if !subhdID.MatchString(item.ID) {
@@ -134,12 +137,15 @@ func (c *Client) startSubHD(ctx context.Context, step subhdStep) (DownloadResult
 		return DownloadResult{}, err
 	}
 	defer func() { <-c.subhdGate }()
+	actor := step.actor(c)
 	if step.verifyOnly {
-		verified, err := c.subhdWechatStatus(ctx, c.cfg.SubHD.BaseURL+"/")
-		if err != nil || verified {
-			return DownloadResult{}, err
+		if step.renewal == nil {
+			verified, err := c.subhdWechatStatus(ctx, c.cfg.SubHD.BaseURL+"/")
+			if err != nil || verified {
+				return DownloadResult{}, err
+			}
 		}
-		active, settingsOnly := c.activeWechat()
+		active, settingsOnly := c.activeWechat(step.renewal != nil)
 		if settingsOnly {
 			return DownloadResult{}, &ChallengeError{Challenge: active}
 		}
@@ -147,17 +153,21 @@ func (c *Client) startSubHD(ctx context.Context, step subhdStep) (DownloadResult
 			step.codeExpiresAt = active.ExpiresAt
 			return DownloadResult{}, c.waitSubHD(ctx, step, verificationPending{kind: active.Kind, pageURL: active.PageURL, code: active.Code})
 		}
-		step.pageURL, err = c.subhdVerificationPage(ctx)
+		var err error
+		step.pageURL, err = actor.subhdVerificationPage(ctx)
 		if err != nil {
 			return DownloadResult{}, err
 		}
 	}
-	result, pending, err := c.runSubHDLocked(ctx, &step, Verification{})
+	result, pending, err := actor.runSubHDLocked(ctx, &step, Verification{})
 	if err != nil {
 		return DownloadResult{}, err
 	}
 	if pending != nil {
 		return DownloadResult{}, c.waitSubHD(ctx, step, *pending)
+	}
+	if step.renewal != nil {
+		return DownloadResult{}, sourceError(SubHD, "站点未提供续期验证数字", ErrProtocol)
 	}
 	return result, nil
 }
@@ -166,10 +176,10 @@ func (c *Client) waitSubHD(ctx context.Context, step subhdStep, pending verifica
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if step.verifyOnly {
-		if pending.kind != "wechat" || !wechatCode.MatchString(pending.code) {
-			return sourceError(SubHD, "站点要求其他人工验证，请从字幕下载页处理", ErrProtocol)
-		}
+	if step.verifyOnly && (pending.kind != "wechat" || !wechatCode.MatchString(pending.code)) {
+		return sourceError(SubHD, "站点要求其他人工验证，请从字幕下载页处理", ErrProtocol)
+	}
+	if pending.kind == "wechat" {
 		step.awaitingWechat, step.wechatCode, step.downURL = true, pending.code, pending.pageURL
 		pending = *subhdWechatPrompt(&step)
 	}
@@ -201,33 +211,39 @@ func (c *Client) subhdPage(ctx context.Context, raw, referer string) (string, *v
 	return string(r.body), nil, nil
 }
 
-func (c *Client) subhdJSON(ctx context.Context, endpoint, referer string, input any) (map[string]json.RawMessage, *verificationPending, error) {
+func (c *Client) subhdJSON(ctx context.Context, endpoint string, step *subhdStep, input any) (map[string]json.RawMessage, *verificationPending, error) {
+	referer := step.currentPage()
 	body, err := json.Marshal(input)
 	if err != nil {
 		return nil, nil, sourceError(SubHD, "encode JSON", ErrProtocol)
 	}
 	headers := http.Header{"Content-Type": {"application/json"}, "Accept": {"application/json"}, "Referer": {referer}}
 	r, err := c.request(ctx, SubHD, http.MethodPost, c.cfg.SubHD.BaseURL+endpoint, c.cfg.SubHD.BaseURL, headers, body, c.cfg.MaxResponseBytes)
-	if err != nil {
-		var status *Error
-		if errors.As(err, &status) && status.StatusCode == 403 {
-			// The download API uses 403 for its normal, structured human gates.
-			var gate map[string]json.RawMessage
-			if json.Unmarshal(r.body, &gate) == nil && (subhdFlag(gate, "wechatRequired") || subhdFlag(gate, "turnstileRequired") || subhdFlag(gate, "dailyLimitReached")) {
-				return gate, nil, nil
-			}
-			if p := detectSubHDChallenge(string(r.body), referer); p != nil {
-				return nil, p, nil
-			}
-		}
+	var status *Error
+	if err != nil && (!errors.As(err, &status) || status.StatusCode != http.StatusForbidden) {
 		return nil, nil, err
 	}
 	var payload map[string]json.RawMessage
-	if err := json.Unmarshal(r.body, &payload); err != nil || payload == nil {
-		if p := detectSubHDChallenge(string(r.body), referer); p != nil && p.kind == "browser" {
+	if json.Unmarshal(r.body, &payload) != nil || payload == nil {
+		if p := detectSubHDChallenge(string(r.body), referer); p != nil {
 			return nil, p, nil
 		}
+		if err != nil {
+			return nil, nil, err
+		}
 		return nil, nil, sourceError(SubHD, "decode JSON", ErrProtocol)
+	}
+	// Both prepare-download and down can return these gates with HTTP 200 or 403.
+	switch {
+	case subhdFlag(payload, "dailyLimitReached"):
+		return nil, nil, sourceError(SubHD, "daily download limit", ErrRateLimited)
+	case subhdFlag(payload, "wechatRequired"):
+		pending, err := c.startSubHDWechat(ctx, step)
+		return nil, pending, err
+	case subhdFlag(payload, "turnstileRequired"):
+		return nil, &verificationPending{kind: "browser", pageURL: referer, message: "SubHD 要求浏览器人机验证，请在官网完成该次下载。"}, nil
+	case err != nil:
+		return nil, nil, err
 	}
 	return payload, nil, nil
 }

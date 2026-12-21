@@ -83,6 +83,7 @@ export interface ProviderConfig {
   base_url?: string
   user_agent?: string
   user_agent_configured?: boolean
+  auto_renew_notification?: boolean
   api_url?: string
   api_key?: string
   api_key_configured?: boolean
@@ -150,6 +151,7 @@ export interface OnlineChallenge {
   expires_at: string
 }
 export interface OnlineChallengeResult {
+  grant_expires_at?: string
   status: string
   challenge_id: string
   job_id: string

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
 import { ProviderEditor } from '../src/components/ProviderEditor'
@@ -29,7 +29,9 @@ describe('设置中的 SubHD 公众号验证', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('未搜索也能从设置获取数字，等待站点确认后仅完成授权', async () => {
+  it('未搜索也能从设置获取数字，等待站点确认后仅完成授权', async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    onTestFinished(() => { vi.useRealTimers() })
     const waiting = { ...waitingChallenge(), job_id: '' }
     let checks = 0
     const fetch = connect(path => {
@@ -42,16 +44,46 @@ describe('设置中的 SubHD 公众号验证', () => {
     expect(await screen.findByLabelText('公众号验证数字')).toHaveTextContent(/^001234$/)
     expect(screen.getByRole('dialog', { name: 'SubHD 公众号验证' })).toBeInTheDocument()
     expect(screen.queryByText(/继续这次字幕下载与写入/)).not.toBeInTheDocument()
-    const check = screen.getByRole('button', { name: '检查验证状态' })
-    fireEvent.click(check)
-    await screen.findByText('站点尚未确认验证完成，请完成后再次检查。')
+    expect(screen.queryByRole('button', { name: '稍后处理' })).not.toBeInTheDocument()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(screen.getByText(/等待微信确认/)).toBeInTheDocument()
     expect(window.mpPluginBridge!.toast.success).not.toHaveBeenCalled()
-    fireEvent.click(check)
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
     await screen.findByText('已验证')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(window.mpPluginBridge!.toast.success).toHaveBeenCalledOnce()
     expect(window.mpPluginBridge!.toast.info).not.toHaveBeenCalled()
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([start, '/online/challenges/c1', '/online/challenges/c1/resume', '/online/challenges/c1/resume'])
+  })
+
+  it('显示授权截止时间，提前续期取消后保留现有状态', async () => {
+    const waiting = { ...waitingChallenge(), job_id: '' }
+    const fetch = connect(path => {
+      if (path === start) return { status: 'verified', grant_expires_at: '2099-03-15T00:00:00Z' }
+      if (path === '/online/subhd/renew' || path === '/online/challenges/c1') return waiting
+      if (path.endsWith('/cancel')) return { ...waiting, status: 'cancelled' }
+      throw new Error('意外请求 ' + path)
+    })
+    render(<Draft initial={{ subhd: provider }} />)
+    fireEvent.click(button())
+    await screen.findByText(/有效至 2099/)
+    fireEvent.click(screen.getByRole('button', { name: '立即续期' }))
+    await screen.findByLabelText('公众号验证数字')
+    expect(fetch.mock.calls[1][0]).toBe('/online/subhd/renew')
+    expect(bodyOf(fetch.mock.calls[1])).toEqual({})
+    fireEvent.click(screen.getByRole('button', { name: '取消验证' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByText(/有效至 2099/)).toBeInTheDocument()
+    expect(screen.getByText('已验证')).toBeInTheDocument()
+  })
+
+  it('续期提醒默认关闭，打开只写入 SubHD 草稿', () => {
+    const change = vi.fn()
+    render(<ProviderEditor providers={{ subhd: provider }} onChange={change} />)
+    const toggle = screen.getByRole('switch', { name: '自动发送 SubHD 续期提醒' })
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    expect(change).toHaveBeenCalledWith({ subhd: { ...provider, auto_renew_notification: true } })
   })
 
   it('拒绝将普通搜索结果当成授权，错误后仍可重试', async () => {

@@ -163,12 +163,16 @@ func normalizeSessionCookie(u *url.URL, c *http.Cookie, now time.Time) (sessionC
 func (j *privateJar) enablePersistence(file, origin string) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if file == "" {
+	if file == "" && origin == "" {
 		return nil
 	}
 	u, err := parseHTTP(origin)
 	if err != nil || j.origins[originName(u)] == nil {
 		return sessionFailure("origin validation")
+	}
+	j.origin = originName(u)
+	if file == "" {
+		return nil
 	}
 	sessionDiskMu.Lock()
 	defer sessionDiskMu.Unlock()
@@ -176,13 +180,16 @@ func (j *privateJar) enablePersistence(file, origin string) error {
 	if err != nil {
 		return err
 	}
-	j.file, j.origin = file, originName(u)
+	j.file = file
 	now := time.Now()
 	for _, saved := range doc.Cookies {
 		if saved.Origin != j.origin || !saved.Expires.IsZero() && !saved.Expires.After(now) {
 			continue
 		}
 		j.origins[j.origin].SetCookies(u, []*http.Cookie{saved.cookie()})
+		if saved.Name == subhdGrantName && saved.Path == "/" {
+			j.grant = saved
+		}
 	}
 	return nil
 }

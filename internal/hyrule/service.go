@@ -51,6 +51,7 @@ type Bridge interface {
 	RenameStorageFile(context.Context, pluginsdk.StorageRenameRequest) (*pluginsdk.StorageMutationResponse, error)
 	KVGet(context.Context, string, any) (bool, error)
 	KVSet(context.Context, string, any) error
+	SendMessage(context.Context, pluginsdk.NotifyMessageRequest) (*pluginsdk.NotifySendResponse, error)
 	ConfigSave(context.Context, map[string]any) error
 	ListDirectories(context.Context) ([]pluginsdk.DirectoryMapping, error)
 	ListTransferHistorySince(context.Context, int64, int) (*pluginsdk.TransferHistoryPage, error)

@@ -95,7 +95,7 @@ err = client.CancelChallenge(challengeID)
 
 状态路径为 `waiting -> resuming -> completed / waiting / failed / cancelled / expired`。用户确认本身不会通过验证：恢复后仍须原站实际放行，并下载到非空、非 HTML/JSON 错误页的受限文件，才返回 completed。验证码错误继续保持同一挑战 ID 的 waiting。取消会中止正在恢复的 HTTP 请求，迟到的结果不会改写 cancelled；到期同样终止请求。搜索页遇到浏览器验证时直接返回 `ErrVerificationRequired`，人工挑战状态接口用于下载流程。
 
-挑战默认有效五分钟、最多保留 64 项，状态只在当前客户端内存中；客户端重建后重新调用 `Download` 获取新挑战。普通网络或协议错误进入 failed，业务层可重新发起下载。等待状态与触发下载的短请求 context 分离；主线程取消任务时应调用 `CancelChallenge`。
+挑战默认有效五分钟、最多保留 64 项，状态只在当前客户端内存中；客户端重建后重新调用 `Download` 获取新挑战。公众号状态查询遇到网络错误时保留原数字和截止时间，用户可在有效期内重试；下载失败不会自动重放。等待状态与触发下载的短请求 context 分离；主线程取消任务时应调用 `CancelChallenge`。
 
 ## 限制与生命周期
 

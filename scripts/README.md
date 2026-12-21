@@ -13,7 +13,7 @@
 
     export MP_PLUGIN_PACK=/path/to/mp-plugin-pack
     export NEO_HOST_WEB=/path/to/moviepilot-neo-go/web
-    export PLUGIN_BASE_URL=https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.4
+    export PLUGIN_BASE_URL=https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.5
     bash scripts/build.sh
 
 脚本从 go.mod 固定版本下载官方 SDK，在忽略目录 .runtime 中叠加兼容字幕存储接口的插件 SDK 扩展，然后依次运行完整 Go 测试、go vet、UI 类型检查和测试、UI 生产构建、官方清单及进程一致性验收、四架构打包。成功后更新根目录 registry.json，并把发行包写入 dist/。

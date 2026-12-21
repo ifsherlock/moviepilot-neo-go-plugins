@@ -41,13 +41,13 @@ func (c *Client) subhdVerificationPage(ctx context.Context) (string, error) {
 
 // A code belongs to the session. Share its deadline, but keep each download's
 // target and the settings-only continuation independent.
-func (c *Client) activeWechat() (active Challenge, settingsOnly bool) {
+func (c *Client) activeWechat(renewal bool) (active Challenge, settingsOnly bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now().UTC()
 	for _, run := range c.challenges {
 		c.expireChallenge(run, now)
-		if !run.step.awaitingWechat || (run.view.State != ChallengeWaiting && run.view.State != ChallengeResuming) {
+		if (run.step.renewal != nil) != renewal || !run.step.awaitingWechat || (run.view.State != ChallengeWaiting && run.view.State != ChallengeResuming) {
 			continue
 		}
 		if run.step.verifyOnly {
@@ -64,13 +64,13 @@ func subhdFlag(payload map[string]json.RawMessage, key string) bool {
 
 func subhdWechatPrompt(step *subhdStep) *verificationPending {
 	return &verificationPending{
-		kind: "wechat", pageURL: step.downURL, code: step.wechatCode,
-		message: "收到公众号的验证成功回复后，请在这里检查验证状态。",
+		kind: "wechat", pageURL: step.currentPage(), code: step.wechatCode,
+		message: "把六位数字发给微信公众号「火星研究社」，等待微信确认。",
 	}
 }
 
 func (c *Client) startSubHDWechat(ctx context.Context, step *subhdStep) (*verificationPending, error) {
-	if active, _ := c.activeWechat(); active.ID != "" {
+	if active, _ := c.activeWechat(false); active.ID != "" {
 		step.wechatCode, step.awaitingWechat, step.codeExpiresAt = active.Code, true, active.ExpiresAt
 		return subhdWechatPrompt(step), nil
 	}
@@ -78,7 +78,7 @@ func (c *Client) startSubHDWechat(ctx context.Context, step *subhdStep) (*verifi
 		Code string `json:"code"`
 	}
 	// This endpoint expects an empty POST without a form Content-Type.
-	headers := http.Header{"Referer": {step.downURL}}
+	headers := http.Header{"Referer": {step.currentPage()}}
 	if err := c.json(ctx, SubHD, http.MethodPost, c.cfg.SubHD.BaseURL+"/api/wechat-gate/code", headers, nil, &payload); err != nil {
 		return nil, err
 	}

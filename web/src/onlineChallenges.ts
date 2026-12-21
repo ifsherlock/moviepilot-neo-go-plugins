@@ -4,9 +4,9 @@ import type { Job, OnlineChallengeResult } from './types'
 
 export const challengePath = (id: string) => '/online/challenges/' + encodeURIComponent(id)
 
-export async function startSubHDVerification() {
-  const view = await request<Partial<OnlineChallengeResult>>('/online/subhd/verify', {})
-  if (view?.status === 'verified') return { status: 'verified' } as const
+export async function startSubHDVerification(renew = false) {
+  const view = await request<Partial<OnlineChallengeResult>>(renew ? '/online/subhd/renew' : '/online/subhd/verify', {})
+  if (view?.status === 'verified') return { status: 'verified', expiresAt: view.grant_expires_at } as const
   if (view?.status === 'waiting_verification' && view.challenge_id && view.challenge?.id === view.challenge_id &&
     view.challenge.kind === 'wechat' && /^[0-9]{6}$/.test(view.challenge.code || '') && !view.job_id) {
     return { status: 'waiting_verification', id: view.challenge_id } as const

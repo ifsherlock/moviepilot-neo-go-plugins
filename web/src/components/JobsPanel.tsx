@@ -7,14 +7,13 @@ import { shortMessage } from '../messages'
 import { isWaitingVerification, jobState } from '../jobState'
 import { loadOnlineJobs } from '../onlineChallenges'
 import { Badge, Button, ConfirmDialog, DangerConfirmDialog, DataTable, Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle, InlineNote, ProgressBar, SearchInput, SectionHeader, SegmentedControl, Select, Surface } from '../ui'
-import { TERMINAL, mediaName, type Job, type OnlineChallengeResult, type WriteRecord } from '../types'
+import { TERMINAL, mediaName, type Job, type WriteRecord } from '../types'
 import { LoadError, formatTime } from './Common'
-import { OnlineVerificationDialog } from './OnlineVerificationDialog'
 const labels: Record<string, string> = { waiting_verification: '等待人工验证', queued: '排队中', running: '处理中', completed: '已完成', failed: '失败', cancelled: '已取消', expired: '验证已过期', written: '已写入', skipped: '已跳过', restored: '已还原', pending: '等待写入' }
 const kinds: Record<string, string> = { catalog: '刷新媒体库', apply: '上传写入', online: '在线字幕', auto: '自动字幕', catchup: '整理补偿', ai_completed: 'AI 回写', generate_subtitle: 'AI 生成', download_model: '模型下载', subtitle_completed: '回写通知' }
 function tone(state: string): 'ok' | 'err' | 'info' | 'warn' | 'neutral' { if (state === 'waiting_verification') return 'warn'; return ['completed', 'written', 'restored'].includes(state) ? 'ok' : state === 'failed' ? 'err' : ['running', 'queued'].includes(state) ? 'info' : 'neutral' }
 type View = 'jobs' | 'ai' | 'history'
-export function JobsPanel({ revision, active, onChanged, onVerification, initialView = 'jobs' }: { revision: number; active: boolean; onChanged?: () => void; onVerification?: (view: OnlineChallengeResult) => void; initialView?: 'jobs' | 'ai' }) {
+export function JobsPanel({ revision, active, onChanged, onOpenVerification, initialView = 'jobs' }: { revision: number; active: boolean; onChanged?: () => void; onOpenVerification?: (job: Job) => void; initialView?: 'jobs' | 'ai' }) {
   const [view, setView] = useState<View>(initialView)
   const [queue, setQueue] = useState('generation')
   const [query, setQuery] = useState('')
@@ -22,7 +21,6 @@ export function JobsPanel({ revision, active, onChanged, onVerification, initial
   const [detail, setDetail] = useState<Job | WriteRecord>()
   const [cancel, setCancel] = useState<Job>()
   const [restore, setRestore] = useState<WriteRecord>()
-  const [verification, setVerification] = useState<string>()
   useEffect(() => { setView(initialView) }, [initialView])
   const aiQueue = view === 'ai'
   const suffix = aiQueue && queue === 'callbacks' ? '?queue=callbacks' : ''
@@ -60,8 +58,7 @@ export function JobsPanel({ revision, active, onChanged, onVerification, initial
   const currentDetail = detail && 'progress' in detail ? jobs.data?.find(job => job.id === detail.id) : undefined
   const jobDetail = detail && 'progress' in detail ? { ...detail, ...currentDetail, result: currentDetail?.result || detail.result } : undefined
   const detailMedia = jobDetail ? jobMedia(jobDetail) : detail && 'media' in detail ? detail.media : undefined
-  const openVerification = (job: Job) => { setDetail(undefined); setVerification(job.result?.challenge_id) }
-  const verified = (result: OnlineChallengeResult) => { onVerification?.(result); void jobs.refresh() }
+  const openVerification = (job: Job) => { setDetail(undefined); onOpenVerification?.(job) }
   return <section className="stack">
     <Surface className="stack">
       <SectionHeader title="队列与历史" description="运行中的任务每 4 秒刷新；切走页面后停止刷新。" actions={<Button size="sm" variant="secondary" onClick={() => void (isWriteHistory ? history.refresh() : jobs.refresh())}><RefreshCw size={14} />刷新</Button>} />
@@ -93,6 +90,5 @@ export function JobsPanel({ revision, active, onChanged, onVerification, initial
       {jobDetail?.result?.writes?.map(record => <div key={record.id} className="row spread"><span className="mono break">{record.path}</span><Badge tone={tone(record.state)}>{labels[record.state] || record.state}</Badge></div>)}
       {jobDetail?.result?.subtitles?.map(subtitle => <div key={subtitle.name} className="row spread"><span className="mono break">{subtitle.name}</span><Badge>{subtitle.language}</Badge></div>)}
     </DialogBody></DialogContent></Dialog>
-    {verification && <OnlineVerificationDialog key={verification} id={verification} onClose={() => setVerification(undefined)} onOutcome={verified} />}
   </section>
 }

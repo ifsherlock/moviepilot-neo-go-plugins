@@ -15,12 +15,14 @@ import { UploadPanel } from './components/UploadPanel'
 import { GeneratePanel } from './components/GeneratePanel'
 import { OnlinePanel } from './components/OnlinePanel'
 import { JobsPanel } from './components/JobsPanel'
+import { OnlineVerificationDialog } from './components/OnlineVerificationDialog'
 import { SettingsModal } from './components/SettingsModal'
 import { LoadError } from './components/Common'
 type Overlay = 'settings' | 'jobs' | 'advanced' | null
 export function App() {
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [revision, setRevision] = useState(0)
+  const [queueRevision, setQueueRevision] = useState(0)
   const [query, setQuery] = useState<CatalogQuery>({ query: '', type: 'all', page: 1, page_size: 30 })
   const [browseSelected, setBrowseSelected] = useState<Media[]>([])
   const [item, setItem] = useState<CatalogItem>()
@@ -63,8 +65,10 @@ export function App() {
     <div className="catalog-home-slot" hidden={active}><CatalogHome actions={actions} page={catalog.data} query={query} loading={catalog.loading} refreshing={refresh.busy} error={catalog.error} onSearch={setQuery} onRefresh={() => void refreshCatalog()} onRetry={retryCatalog} onOpen={value => { setItem(value); setManual([]) }} /></div>
     {active && <MediaDetail key={item?.id || manual.map(media => media.path).join(',')} item={detail.data?.media || item} targets={targets} seasons={detail.data?.seasons || []} loading={!!item && detail.loading && !detail.data} error={item ? detail.error : ''} revision={revision} onBack={() => { setItem(undefined); setManual([]) }} onRefresh={() => item ? void detail.refresh() : changed()} onChanged={changed} onOperation={(kind, media) => setOperation({ kind, media })} />}
     {overlay === 'settings' && <SettingsModal open={overlay === 'settings'} onOpenChange={open => setOverlay(open ? 'settings' : null)} config={config} />}
-    <Dialog open={overlay === 'jobs'} onOpenChange={open => setOverlay(open ? 'jobs' : null)}><DialogContent size="full"><DialogHeader><DialogTitle>队列与历史</DialogTitle><DialogDescription>跟踪后台任务和查看真实处理结果。</DialogDescription></DialogHeader><DialogBody>{overlay === 'jobs' && <><LoadError error={watch.error} retry={() => void watch.refresh()} /><JobsPanel revision={revision} active onChanged={changed} onVerification={watch.verification} initialView={jobView} /></>}</DialogBody></DialogContent></Dialog>
+    <Dialog open={overlay === 'jobs'} onOpenChange={open => setOverlay(open ? 'jobs' : null)}><DialogContent size="full"><DialogHeader><DialogTitle>队列与历史</DialogTitle><DialogDescription>跟踪后台任务和查看真实处理结果。</DialogDescription></DialogHeader><DialogBody>{overlay === 'jobs' && <><LoadError error={watch.error} retry={() => void watch.refresh()} /><JobsPanel revision={revision + queueRevision} active onChanged={changed} onOpenVerification={watch.openVerification} initialView={jobView} /></>}</DialogBody></DialogContent></Dialog>
     <Dialog open={overlay === 'advanced'} onOpenChange={open => setOverlay(open ? 'advanced' : null)}><DialogContent size="full"><DialogHeader><DialogTitle>高级目录浏览</DialogTitle><DialogDescription>按实际存储目录选文件，作为媒体资源列表之外的补充入口。</DialogDescription></DialogHeader><DialogBody>{overlay === 'advanced' && <MediaBrowser selected={browseSelected} onSelect={setBrowseSelected} revision={revision} />}</DialogBody><DialogFooter><Button variant="primary" disabled={!browseSelected.length} onClick={enterManual}>打开所选媒体（{browseSelected.length}）</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={!!operation} onOpenChange={open => { if (!open) setOperation(undefined) }}><DialogContent size="xl"><DialogHeader><DialogTitle>{operation?.kind === 'upload' ? '上传字幕' : operation?.kind === 'online' ? '在线字幕' : 'AI 字幕生成'}</DialogTitle><DialogDescription>对所选媒体执行字幕操作，后台任务可在队列中跟踪。</DialogDescription></DialogHeader><DialogBody className="stack"><LoadError error={config.error} retry={() => void config.refresh()} />{operation && (config.loading || !config.saved) ? <span className="muted">{config.error ? '操作配置加载失败，请重试。' : '正在读取操作配置…'}</span> : <>{operation?.kind === 'upload' && <UploadPanel media={operation.media} config={config.saved} onQueued={queued} />}{operation?.kind === 'online' && <OnlinePanel media={operation.media} config={config.saved} onQueued={queued} />}{operation?.kind === 'generate' && <GeneratePanel media={operation.media} config={config.saved} onQueued={generated} />}</>}</DialogBody></DialogContent></Dialog>
+    {watch.verificationId && <OnlineVerificationDialog key={watch.verificationId} id={watch.verificationId} onClose={watch.closeVerification}
+      onOutcome={view => { watch.verification(view); setQueueRevision(value => value + 1) }} />}
   </div>
 }

@@ -17,6 +17,7 @@ type privateJar struct {
 	origins map[string]*cookiejar.Jar
 	file    string
 	origin  string
+	grant   sessionCookie
 	err     error
 }
 
@@ -75,8 +76,24 @@ func (j *privateJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
 		return
 	}
 	jar.SetCookies(u, cookies)
-	if j.file != "" && originName(u) == j.origin && len(cookies) > 0 {
-		j.err = j.persist(u, cookies, time.Now())
+	if originName(u) != j.origin || len(cookies) == 0 {
+		return
+	}
+	now := time.Now()
+	if j.file != "" {
+		j.err = j.persist(u, cookies, now)
+	}
+	for _, cookie := range cookies {
+		if cookie == nil || cookie.Name != subhdGrantName {
+			continue
+		}
+		saved, remove, valid := normalizeSessionCookie(u, cookie, now)
+		if valid && saved.Path == "/" {
+			j.grant = saved
+			if remove {
+				j.grant = sessionCookie{}
+			}
+		}
 	}
 }
 

@@ -23,6 +23,7 @@ const challengeSubtitle = "1\n00:00:01,000 --> 00:00:03,000\n你好，人工验�
 
 type challengeBridge struct {
 	*testBridge
+	send       func(pluginsdk.NotifyMessageRequest) bool
 	failWrites atomic.Bool
 }
 
@@ -58,6 +59,11 @@ func newChallengeSite(t *testing.T, kind string) *challengeSite {
 		}
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/wechat-gate/status", func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewEncoder(w).Encode(map[string]bool{"verified": site.released.Load()}); err != nil {
+			t.Error(err)
+		}
+	})
 	mux.HandleFunc("/search/", func(w http.ResponseWriter, r *http.Request) {
 		write(w, "text/html", "<a href='/a/id'>Film 中文.srt</a>")
 	})
@@ -218,6 +224,9 @@ func TestOnlineChallengeHTTPEndToEnd(t *testing.T) {
 			view = decodeChallenge(t, challengeRequest(t, s, "POST", base+"/resume", map[string]any{}, 200))
 			if view.Status != "waiting_verification" || view.ChallengeID != first.ChallengeID || site.files.Load() != 0 {
 				t.Fatalf("unverified handoff: %+v", view)
+			}
+			if kind == "wechat" && site.posts.Load() != 1 {
+				t.Fatal("polling repeated the download before confirmation")
 			}
 			site.released.Store(true)
 			body := map[string]any{"captcha_code": "valid-code"}

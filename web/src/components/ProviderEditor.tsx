@@ -11,13 +11,15 @@ import { Field } from './Common'
 function SubHDVerification({ enabled }: { enabled: boolean }) {
   const action = useAction()
   const [challengeId, setChallengeId] = useState('')
-  const [verified, setVerified] = useState(false)
+  const [grant, setGrant] = useState<{ expiresAt?: string }>()
+  const expires = Date.parse(grant?.expiresAt || '')
+  const verified = !!grant && !(expires <= Date.now())
+  const expiry = verified && expires > 0 ? new Date(expires).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }) : ''
   const start = async () => {
-    setVerified(false)
-    const result = await action.run(startSubHDVerification, '')
+    const result = await action.run(() => startSubHDVerification(verified), '')
     if (!result.ok) return
     if (result.data.status === 'verified') {
-      setVerified(true)
+      setGrant(result.data)
       void notify('success', 'SubHD 已验证，当前会话有效。')
       return
     }
@@ -25,10 +27,10 @@ function SubHDVerification({ enabled }: { enabled: boolean }) {
   }
   return <>
     <SettingRow title={<span className="row">公众号验证{verified && <Badge tone="ok">已验证</Badge>}</span>}
-      description={enabled ? '搜索无需验证。可提前验证，也可在下载时验证。修改配置后请先保存。' : '请先启用 SubHD 并保存配置。'}
-      control={<Button variant="secondary" size="sm" loading={action.busy} disabled={!enabled || action.busy} onClick={() => void start()}>开始验证</Button>} />
+      description={!enabled ? '请先启用 SubHD 并保存配置。' : verified ? (expiry ? '有效至 ' + expiry : '当前授权有效。') + ' 续期成功后才会替换原授权。' : '搜索无需验证。可提前验证，也可在下载时验证。修改配置后请先保存。'}
+      control={<Button variant="secondary" size="sm" loading={action.busy} disabled={!enabled || action.busy} onClick={() => void start()}>{verified ? '立即续期' : '开始验证'}</Button>} />
     {challengeId && <OnlineVerificationDialog id={challengeId} verificationOnly onClose={() => setChallengeId('')}
-      onOutcome={view => setVerified(view.status === 'verified')} />}
+      onOutcome={view => { if (view.status === 'verified') setGrant({ expiresAt: view.grant_expires_at }) }} />}
   </>
 }
 
@@ -60,6 +62,8 @@ export function ProviderEditor({ providers, onChange }: { providers: Record<stri
         {key === 'subdl' && <Field label="下载地址" hint="留空使用默认下载源。">{id => <Input id={id} type="url" value={provider.download_base_url || ''} onChange={event => update(key, { download_base_url: event.target.value })} />}</Field>}</div>
         {key === 'subhd' && <Field label="浏览器 User-Agent" hint="首次自动读取，保存后固定；可重新获取。">{id => <div className="row"><Input id={id} className="mono" value={provider.user_agent || ''} autoComplete="off" onChange={event => update(key, { user_agent: event.target.value })} /><Button variant="secondary" onClick={() => update(key, { user_agent: navigator.userAgent })}>使用当前浏览器</Button></div>}</Field>}
         {key === 'subhd' && <SubHDVerification key={JSON.stringify([provider.enabled, provider.base_url, provider.user_agent])} enabled={provider.enabled === true} />}
+        {key === 'subhd' && <SettingRow title="自动发送 SubHD 续期提醒" description="到期前 3 天，每天 19:00 通过 Neo-Go 的「插件」通知发送验证数字。"
+          control={<Switch aria-label="自动发送 SubHD 续期提醒" checked={!!provider.auto_renew_notification} onCheckedChange={auto_renew_notification => update(key, { auto_renew_notification })} />} />}
         {key === 'subtitlecat' && <SettingRow title="包含已有翻译字幕" control={<Switch aria-label="包含已有翻译字幕" checked={!!provider.include_translations} onCheckedChange={include_translations => update(key, { include_translations })} />} />}
       </Well>
     })}

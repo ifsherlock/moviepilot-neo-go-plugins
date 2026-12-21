@@ -13,6 +13,25 @@ import (
 )
 
 func TestSubHDWechatAPIChallengeLifecycle(t *testing.T) {
+	for _, tc := range []struct {
+		stage, page, code string
+	}{
+		{"down", "/down/prepared_1", "001234"},
+		{"prepare-download", "/a/id", "007891"},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			testSubHDWechatAPIChallengeLifecycle(t, tc.stage, tc.page, tc.code)
+		})
+	}
+}
+
+func testSubHDWechatAPIChallengeLifecycle(t *testing.T, stage, page, code string) {
+	t.Helper()
+	wechatForbidden := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		jsonReply(t, w, `{"success":false,"msg":"请先在公众号发送页面上的数字，再点击下载。","pass":false,"url":null,"wechatRequired":true}`)
+	}
 	mux := http.NewServeMux()
 	var verified atomic.Bool
 	var mu sync.Mutex
@@ -44,6 +63,10 @@ func TestSubHDWechatAPIChallengeLifecycle(t *testing.T) {
 			if prepares > 1 {
 				requireCookie("wechat-verified", "human-confirmed")
 			}
+			if stage == "prepare-download" && !verified.Load() {
+				wechatForbidden(w)
+				return
+			}
 			http.SetCookie(w, &http.Cookie{Name: "prepared", Value: fmt.Sprint(prepares), Path: "/"})
 			jsonReply(t, w, fmt.Sprintf(`{"success":true,"data":{"url":"/down/prepared_%d"}}`, prepares))
 		case "/down/prepared_1", "/down/prepared_2":
@@ -56,9 +79,7 @@ func TestSubHDWechatAPIChallengeLifecycle(t *testing.T) {
 			}
 			requireCookie("prepared", fmt.Sprint(prepares))
 			if !verified.Load() {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusForbidden)
-				jsonReply(t, w, `{"success":false,"wechatRequired":true,"pass":false,"msg":"not a captcha"}`)
+				wechatForbidden(w)
 				return
 			}
 			if prepares != 2 {
@@ -75,10 +96,10 @@ func TestSubHDWechatAPIChallengeLifecycle(t *testing.T) {
 			if r.Method != http.MethodPost || len(body) != 0 || r.ContentLength != 0 || hasContentType {
 				t.Errorf("code requires an empty POST without Content-Type: method=%s bytes=%d length=%d content-type-present=%t", r.Method, len(body), r.ContentLength, hasContentType)
 			}
-			if r.Header.Get("Referer") != "http://"+r.Host+"/down/prepared_1" {
-				t.Error("code request lost the prepared-page referer")
+			if r.Header.Get("Referer") != "http://"+r.Host+page {
+				t.Error("code request lost the referring page")
 			}
-			jsonReply(t, w, `{"code":"001234"}`)
+			jsonReply(t, w, fmt.Sprintf(`{"code":%q}`, code))
 		case "/api/wechat-gate/status":
 			if r.Method != http.MethodGet || r.Header.Get("Cache-Control") != "no-store" {
 				t.Error("status must be a non-cached GET")
@@ -111,10 +132,14 @@ func TestSubHDWechatAPIChallengeLifecycle(t *testing.T) {
 	ctx := context.Background()
 	result, err := client.Download(ctx, item)
 	first := requireSubHDWechatAPIChallenge(t, err)
-	if len(result.Content) != 0 || first.ID == "" || first.Code != "001234" || first.PageURL != server.URL+"/down/prepared_1" {
+	if len(result.Content) != 0 || first.ID == "" || first.Code != code || first.PageURL != server.URL+page {
 		t.Fatalf("initial WeChat challenge: %+v", first)
 	}
-	want := []string{"GET /a/id", "POST /api/sub/prepare-download", "GET /down/prepared_1", "POST /api/sub/down", "POST /api/wechat-gate/code"}
+	want := []string{"GET /a/id", "POST /api/sub/prepare-download"}
+	if stage == "down" {
+		want = append(want, "GET /down/prepared_1", "POST /api/sub/down")
+	}
+	want = append(want, "POST /api/wechat-gate/code")
 	assertRequests(want)
 	for attempt := 0; attempt < 2; attempt++ {
 		result, err = client.Resume(ctx, first.ID, Verification{})
@@ -156,12 +181,13 @@ func requireSubHDWechatAPIChallenge(t *testing.T, err error) Challenge {
 
 func TestSubHDDownloadAPIGate403Classification(t *testing.T) {
 	for _, test := range []struct {
-		name, body, kind string
-		want             error
+		name, stage, body, kind string
+		want                    error
 	}{
-		{"dailyLimitReached", `{"success":false,"dailyLimitReached":true,"pass":false,"msg":"not a captcha"}`, "", ErrRateLimited},
-		{"turnstileRequired", `{"success":false,"turnstileRequired":true,"pass":false,"msg":"not a captcha"}`, "browser", ErrVerificationRequired},
-		{"ordinaryForbidden", `{"success":false,"message":"Forbidden"}`, "", ErrHTTP},
+		{"dailyLimitReached", "down", `{"success":false,"dailyLimitReached":true,"pass":false,"msg":"not a captcha"}`, "", ErrRateLimited},
+		{"turnstileRequired", "down", `{"success":false,"turnstileRequired":true,"pass":false,"msg":"not a captcha"}`, "browser", ErrVerificationRequired},
+		{"ordinaryForbidden", "down", `{"success":false,"message":"Forbidden"}`, "", ErrHTTP},
+		{"ordinaryForbiddenOnPrepare", "prepare-download", `{"success":false,"message":"Forbidden"}`, "", ErrHTTP},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			mux := http.NewServeMux()
@@ -169,10 +195,14 @@ func TestSubHDDownloadAPIGate403Classification(t *testing.T) {
 			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/a/id":
+					if test.stage == "prepare-download" {
+						htmlReply(t, w, `<button data-sid='id'>Download</button>`)
+						return
+					}
 					htmlReply(t, w, `<a href='/down/sid'>Download</a>`)
 				case "/down/sid":
 					htmlReply(t, w, `<button class='download-submit'>Download</button>`)
-				case "/api/sub/down":
+				case "/api/sub/" + test.stage:
 					posts.Add(1)
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusForbidden)

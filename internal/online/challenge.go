@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -108,6 +109,8 @@ func (c *Client) addChallenge(step subhdStep, p verificationPending) (Challenge,
 func (c *Client) expireChallenge(run *challengeRun, now time.Time) {
 	if (run.view.State == ChallengeWaiting || run.view.State == ChallengeResuming) && !now.Before(run.view.ExpiresAt) {
 		run.view.State, run.view.Error, run.view.UpdatedAt = ChallengeExpired, ErrChallengeExpired.Error(), now
+		run.view.Code = ""
+		run.step = subhdStep{}
 		if run.cancel != nil {
 			run.cancel()
 		}
@@ -148,6 +151,7 @@ func (c *Client) CancelChallenge(id string) error {
 		return ErrChallengeState
 	}
 	run.view.State, run.view.UpdatedAt = ChallengeCancelled, time.Now().UTC()
+	run.view.Code, run.step = "", subhdStep{}
 	if run.cancel != nil {
 		run.cancel()
 	}
@@ -157,7 +161,7 @@ func (c *Client) CancelChallenge(id string) error {
 // Resume retries the same real protocol with user-provided captcha/session data.
 // A repeated ChallengeError keeps the same ID waiting. Completion requires a
 // confirmed WeChat status or a valid bounded download. Caller cancellation
-// marks this challenge cancelled; ordinary protocol/network errors mark it failed.
+// cancels the challenge. A failed status poll is retryable before download.
 func (c *Client) Resume(ctx context.Context, id string, v Verification) (DownloadResult, error) {
 	if ctx == nil {
 		return DownloadResult{}, ErrProtocol
@@ -203,7 +207,7 @@ func (c *Client) Resume(ctx context.Context, id string, v Verification) (Downloa
 	err := c.enterSubHD(runCtx)
 	if err == nil {
 		defer func() { <-c.subhdGate }()
-		result, pending, err = c.runSubHDLocked(runCtx, &step, v)
+		result, pending, err = step.actor(c).runSubHDLocked(runCtx, &step, v)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -219,9 +223,18 @@ func (c *Client) Resume(ctx context.Context, id string, v Verification) (Downloa
 	run.view.UpdatedAt = time.Now().UTC()
 	if ctx.Err() != nil {
 		run.view.State, run.view.Error = ChallengeCancelled, ctx.Err().Error()
+		run.view.Code, run.step = "", subhdStep{}
 		return DownloadResult{}, ctx.Err()
 	}
+	if err == nil && pending == nil && step.renewal != nil {
+		err = c.confirmRenewal(step.renewal)
+	}
 	if err != nil {
+		if step.awaitingWechat && errors.Is(err, ErrHTTP) {
+			run.view.State = ChallengeWaiting
+			return DownloadResult{}, err
+		}
+		run.view.Code, run.step = "", subhdStep{}
 		run.view.State, run.view.Error = ChallengeFailed, err.Error()
 		return DownloadResult{}, err
 	}
@@ -231,6 +244,7 @@ func (c *Client) Resume(ctx context.Context, id string, v Verification) (Downloa
 		return DownloadResult{}, &ChallengeError{Challenge: run.view}
 	}
 	run.view.State = ChallengeCompleted
+	run.step = subhdStep{}
 	run.view.Content, run.view.ContentType, run.view.Code, run.view.Error = "", "", "", ""
 	return result, nil
 }

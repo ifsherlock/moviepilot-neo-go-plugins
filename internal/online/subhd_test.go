@@ -155,6 +155,13 @@ func TestSubHDExplicitBrowserChallengeUsesRealSession(t *testing.T) {
 func TestSubHDWeChatWaitAndInvalidDownload(t *testing.T) {
 	mux := http.NewServeMux()
 	var verified atomic.Bool
+	mux.HandleFunc("/api/wechat-gate/status", func(w http.ResponseWriter, r *http.Request) {
+		if verified.Load() {
+			jsonReply(t, w, `{"verified":true}`)
+		} else {
+			jsonReply(t, w, `{"verified":false}`)
+		}
+	})
 	mux.HandleFunc("/a/id", func(w http.ResponseWriter, r *http.Request) { htmlReply(t, w, `<a href='/down/sid'>Download</a>`) })
 	mux.HandleFunc("/down/sid", func(w http.ResponseWriter, r *http.Request) {
 		htmlReply(t, w, `<div class='download-wechat'><span class='download-wechat-code'>123456</span></div><button class='download-submit'>Download</button>`)

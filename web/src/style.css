@@ -59,3 +59,8 @@ summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset
 .local-model-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .local-model-row > .field { flex: 1 1 220px; }
 .local-model-actions { min-height: 34px; padding-bottom: 1px; }
+
+.wechat-body { gap: 14px; padding-top: 4px; color: var(--fg-secondary); font-size: 14px; line-height: 1.6; }
+.wechat-code { background: color-mix(in srgb, var(--fg-secondary) 10%, var(--bg-surface)); padding: 7px 8px 7px 16px; border-radius: 8px; }
+.wechat-code strong { color: var(--fg-primary); font: 700 26px/1.3 var(--font-mono); cursor: text; }
+.wechat-code button { color: var(--accent-text); width: 38px; height: 38px; }

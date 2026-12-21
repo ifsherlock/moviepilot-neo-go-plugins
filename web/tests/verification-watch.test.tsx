@@ -13,10 +13,11 @@ it('外部已恢复验证时自动跟踪续任务，不把原attempt当作完成
   const finished = vi.fn()
   const { result } = renderHook(() => useJobWatch(finished))
   act(() => result.current.add(job.id, 'local'))
-  await waitFor(() => expect(window.mpPluginBridge!.toast.info).toHaveBeenCalledOnce())
+  await waitFor(() => expect(result.current.verificationId).toBe(initial.challenge_id))
   current = { ...initial, status: 'queued', continuation_job_id: 'next-1' }
   await act(async () => { await result.current.refresh() })
   expect(finished).not.toHaveBeenCalled()
+  expect(result.current.verificationId).toBeUndefined()
   expect(result.current.count).toBe(1)
   completed = true
   await act(async () => { await result.current.refresh() })
@@ -61,11 +62,12 @@ it('状态接口暂时失败保留跟踪并报告错误，重试后继续', asyn
   expect(result.current.count).toBe(1)
 })
 
-it('下载入口完成公众号验证后切续任务，关闭队列仍跟踪，完成只刷新和通知一次', async () => {
+it.each(['队列打开', '队列已关闭'])('%s时手动下载自动弹出公众号验证，续任务写入只通知一次', async mode => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   try {
-    let resumed = false, written = false
+    let resumed = false, written = false, waiting = mode === '队列打开'
+    let finishCheck: (() => void) | undefined
     const initial = waitingChallenge()
     const item = { id: 'movie:verify', title: '测试电影', year: '2026', media_type: 'movie', target_count: 1, season_count: 0 }
     const candidate = { id: 's1', title: '匹配字幕', provider: 'subhd', language: 'chs', format: 'srt', download_url: 'https://example.invalid/a/1' }
@@ -76,10 +78,15 @@ it('下载入口完成公众号验证后切续任务，关闭队列仍跟踪，�
       if (path.startsWith('/catalog/targets?')) return { media: item, seasons: [], targets: [media] }
       if (path.startsWith('/subtitles?')) return { media, subtitles: written ? [{ path: '/movies/Film.chs.srt', name: 'Film.chs.srt', type: 'file', size: 88750 }] : [] }
       if (path === '/online/search') return { candidates: [candidate], errors: {} }
-      if (path === '/online/apply') return waitingJob(initial)
-      if (path === '/jobs') return resumed ? [{ ...job, id: 'next-1', kind: 'online', state: written ? 'completed' : 'queued' }] : [waitingJob(initial)]
-      if (path === '/online/challenges/c1/resume') { resumed = true; return { ...initial, status: 'queued', continuation_job_id: 'next-1' } }
-      if (path === '/online/challenges/c1') return initial
+      if (path === '/online/apply') return { ...job, kind: 'online' }
+      if (path === '/jobs') {
+        if (resumed) return [{ ...job, id: 'next-1', kind: 'online', state: written ? 'completed' : 'queued' }]
+        return [waiting ? waitingJob(initial) : { ...job, kind: 'online' }]
+      }
+      if (path === '/online/challenges/c1/resume') return new Promise(resolve => {
+        finishCheck = () => { resumed = true; resolve({ ...initial, status: 'queued', continuation_job_id: 'next-1' }) }
+      })
+      if (path === '/online/challenges/c1') return finishCheck ? { ...initial, status: 'resuming' } : initial
       throw new Error('意外请求 ' + path)
     })
     render(<App />)
@@ -91,22 +98,48 @@ it('下载入口完成公众号验证后切续任务，关闭队列仍跟踪，�
     fireEvent.click(await screen.findByRole('button', { name: '下载并写入' }))
     const confirm = await screen.findByRole('dialog', { name: '下载并写入这条字幕？' })
     fireEvent.click(within(confirm).getByRole('button', { name: '下载并写入' }))
-    const queue = await screen.findByRole('dialog', { name: '队列与历史' })
-    fireEvent.click(await within(queue).findByRole('button', { name: '完成验证' }))
-    const dialog = await screen.findByRole('dialog', { name: '完成字幕下载验证' })
-    await within(dialog).findByLabelText('公众号验证数字')
+    if (!waiting) {
+      const queue = await screen.findByRole('dialog', { name: '队列与历史' })
+      await within(queue).findByText(job.id)
+      fireEvent.click(within(queue).getByRole('button', { name: '关闭' }))
+      waiting = true
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+      expect(screen.queryByRole('dialog', { name: '队列与历史', hidden: true })).not.toBeInTheDocument()
+    }
+    const verification = () => screen.findByRole('dialog', { name: 'SubHD 公众号验证' })
+    let dialog = await verification()
+    expect(await within(dialog).findByLabelText('公众号验证数字')).toHaveTextContent(/^001234$/)
+    if (mode === '队列已关闭') {
+      fireEvent.click(within(dialog).getByRole('button', { name: '稍后处理' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(12000) })
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: '查看任务进度' }))
+      fireEvent.click(await screen.findByRole('button', { name: '完成验证' }))
+      dialog = await verification()
+      expect(await within(dialog).findByLabelText('公众号验证数字')).toHaveTextContent(/^001234$/)
+    }
+    expect(window.mpPluginBridge!.toast.info).toHaveBeenCalledOnce()
+    expect(window.mpPluginBridge!.toast.info).toHaveBeenCalledWith('字幕下载与写入已加入队列。')
     window.mpPluginBridge!.toast.success = vi.fn(async () => ({ shown: true }))
-    fireEvent.click(within(dialog).getByRole('button', { name: '我已完成，检查并继续' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '完成字幕下载验证' })).not.toBeInTheDocument())
+    const inventoryReads = () => fetch.mock.calls.filter(call => call[0].startsWith('/subtitles?')).length
+    const inventories = inventoryReads()
+    await act(async () => { await vi.advanceTimersByTimeAsync(12000) })
+    expect(screen.getByRole('dialog', { name: 'SubHD 公众号验证' })).toBe(dialog)
+    expect(within(dialog).getByText('001234')).toBeInTheDocument()
+    expect(fetch.mock.calls.filter(call => call[0].endsWith('/resume'))).toHaveLength(1)
+    await act(async () => { finishCheck!() })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'SubHD 公众号验证' })).not.toBeInTheDocument())
+    const queue = await screen.findByRole('dialog', { name: '队列与历史' })
     await within(queue).findByText('next-1')
+    expect(window.mpPluginBridge!.toast.info).toHaveBeenCalledTimes(2)
     fireEvent.click(within(queue).getByRole('button', { name: '关闭' }))
     expect(screen.getByText('正在跟踪 1 个字幕任务。')).toBeInTheDocument()
     expect(window.mpPluginBridge!.toast.success).not.toHaveBeenCalled()
-    const inventories = fetch.mock.calls.filter(call => call[0].startsWith('/subtitles?')).length
+    expect(inventoryReads()).toBe(inventories)
     written = true
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     await waitFor(() => expect(window.mpPluginBridge!.toast.success).toHaveBeenCalledWith('字幕任务已完成。'))
-    await waitFor(() => expect(fetch.mock.calls.filter(call => call[0].startsWith('/subtitles?')).length).toBeGreaterThan(inventories))
+    await waitFor(() => expect(inventoryReads()).toBe(inventories + 1))
     expect(await screen.findByText('Film.chs.srt')).toBeInTheDocument()
     expect(screen.queryByText(/正在跟踪/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '返回媒体列表' }))

@@ -19,7 +19,7 @@ func (c *Client) enterSubHD(ctx context.Context) error {
 
 func (c *Client) runSubHDLocked(ctx context.Context, step *subhdStep, v Verification) (DownloadResult, *verificationPending, error) {
 	if step.awaitingWechat {
-		verified, err := c.subhdWechatStatus(ctx, step.downURL)
+		verified, err := c.subhdWechatStatus(ctx, step.currentPage())
 		if err != nil {
 			return DownloadResult{}, nil, err
 		}
@@ -75,7 +75,7 @@ func (c *Client) runSubHDLocked(ctx context.Context, step *subhdStep, v Verifica
 				if !subhdID.MatchString(sid) {
 					return DownloadResult{}, nil, sourceError(SubHD, "download button", ErrProtocol)
 				}
-				payload, pending, err := c.subhdJSON(ctx, "/api/sub/prepare-download", step.pageURL, map[string]string{"sid": sid})
+				payload, pending, err := c.subhdJSON(ctx, "/api/sub/prepare-download", step, map[string]string{"sid": sid})
 				if err != nil || pending != nil {
 					return DownloadResult{}, pending, err
 				}
@@ -106,21 +106,11 @@ func (c *Client) runSubHDLocked(ctx context.Context, step *subhdStep, v Verifica
 	if err != nil || pending != nil {
 		return DownloadResult{}, pending, err
 	}
-	payload, pending, err := c.subhdJSON(ctx, "/api/sub/down", step.downURL, map[string]string{"sid": step.sid, "cap": v.CaptchaCode, "turnstileToken": "", "timeZone": "Asia/Shanghai"})
+	payload, pending, err := c.subhdJSON(ctx, "/api/sub/down", step, map[string]string{"sid": step.sid, "cap": v.CaptchaCode, "turnstileToken": "", "timeZone": "Asia/Shanghai"})
 	if err != nil || pending != nil {
 		return DownloadResult{}, pending, err
 	}
 	if string(payload["success"]) != "true" {
-		if subhdFlag(payload, "dailyLimitReached") {
-			return DownloadResult{}, nil, sourceError(SubHD, "daily download limit", ErrRateLimited)
-		}
-		if subhdFlag(payload, "wechatRequired") {
-			pending, err := c.startSubHDWechat(ctx, step)
-			return DownloadResult{}, pending, err
-		}
-		if subhdFlag(payload, "turnstileRequired") {
-			return DownloadResult{}, &verificationPending{kind: "browser", pageURL: step.downURL, message: "SubHD 要求浏览器人机验证，请在官网完成该次下载。公众号授权已保留。"}, nil
-		}
 		if p := detectSubHDChallenge(page, step.downURL); p != nil && p.kind == "wechat" {
 			return DownloadResult{}, p, nil
 		}

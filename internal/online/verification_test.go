@@ -44,6 +44,11 @@ func TestHumanVerificationPublicLifecycle(t *testing.T) {
 			var released atomic.Bool
 			var files atomic.Int32
 			mux := http.NewServeMux()
+			mux.HandleFunc("/api/wechat-gate/status", func(w http.ResponseWriter, r *http.Request) {
+				if err := json.NewEncoder(w).Encode(map[string]bool{"verified": released.Load()}); err != nil {
+					t.Error(err)
+				}
+			})
 			mux.HandleFunc("/a/id", func(w http.ResponseWriter, r *http.Request) {
 				if kind == "browser" {
 					cookie, err := r.Cookie("human-session")

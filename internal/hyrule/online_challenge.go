@@ -32,6 +32,7 @@ type challengeTarget struct {
 // OnlineChallengeResult is a business outcome, separate from queue execution.
 // A completed queue attempt with waiting_verification has handed control to UI.
 type OnlineChallengeResult struct {
+	GrantExpiresAt    time.Time        `json:"grant_expires_at,omitzero"`
 	Status            string           `json:"status"`
 	ChallengeID       string           `json:"challenge_id"`
 	JobID             string           `json:"job_id"`
@@ -143,11 +144,13 @@ func (s *Service) challengeViewLocked(id string) (OnlineChallengeResult, error) 
 		return OnlineChallengeResult{}, online.ErrChallengeNotFound
 	}
 	status := challenge.State
+	var grantExpiresAt time.Time
 	if status == online.ChallengeWaiting {
 		status = "waiting_verification"
 	}
 	if status == online.ChallengeCompleted && b.verificationOnly() {
 		status = "verified"
+		grantExpiresAt = b.client.SubHDExpiry()
 	} else if status == online.ChallengeCompleted {
 		status = "ready"
 		if b.continuationID != "" {
@@ -162,7 +165,7 @@ func (s *Service) challengeViewLocked(id string) (OnlineChallengeResult, error) 
 		status = online.ChallengeCancelled
 	}
 	m := b.request.Media
-	return OnlineChallengeResult{Status: status, ChallengeID: id, JobID: b.jobID, ContinuationJobID: b.continuationID, Target: challengeTarget{m.Storage, m.Path, m.Season, m.Episode}, Challenge: challenge}, nil
+	return OnlineChallengeResult{Status: status, GrantExpiresAt: grantExpiresAt, ChallengeID: id, JobID: b.jobID, ContinuationJobID: b.continuationID, Target: challengeTarget{m.Storage, m.Path, m.Season, m.Episode}, Challenge: challenge}, nil
 }
 
 type resumeChallengeRequest struct {
@@ -245,6 +248,13 @@ func (s *Service) resumeChallenge(ctx context.Context, id string, v online.Verif
 	if err != nil {
 		s.mu.Unlock()
 		return OnlineChallengeResult{}, err
+	}
+	if b.verificationOnly() {
+		view, err := s.challengeViewLocked(id)
+		if err != nil || view.Status == "verified" || b.busy && !b.cancelled {
+			s.mu.Unlock()
+			return view, err
+		}
 	}
 	if b.busy || b.cancelled {
 		cancelled := b.cancelled

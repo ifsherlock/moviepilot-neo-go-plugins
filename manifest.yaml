@@ -1,7 +1,7 @@
 api_version: 1
 id: HyruleSubtitle
 name: 海拉鲁字幕大师
-version: 0.2.4
+version: 0.2.5
 runtime: binary
 binary: hyrule-subtitle
 storage_namespace: HyruleSubtitle
@@ -23,6 +23,7 @@ permissions:
   - metadata:read
   - mediaserver:read
   - mediaserver:write
+  - notify:send
   - ui:esm
 requires:
   binaries: [ffmpeg, ffprobe]
@@ -52,6 +53,7 @@ http_proxy:
 events: [transfer.complete]
 exports: [generate_subtitle, status, scan_subtitles, lookup_subtitles, catalog_list, catalog_targets, catalog_refresh]
 cron_jobs:
+  - {id: subhd_renewal, name: SubHD 续期提醒, expr: "0 19 * * *"}
   - {id: catchup_transfers, name: 补拉整理历史和清理上传会话, expr: "*/15 * * * *"}
 workflow_actions:
   - id: scan_subtitles

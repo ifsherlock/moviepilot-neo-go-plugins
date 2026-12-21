@@ -29,22 +29,30 @@ func (s *Service) verifySubHD(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, errors.New("请先启用 SubHD 并保存配置，再发起验证。"))
 		return
 	}
-	view, err := s.startSubHDVerification(r.Context(), client, lifetime)
+	view, err := s.startSubHDVerification(r.Context(), client, lifetime, r.URL.Path == "/online/subhd/renew")
 	if err != nil {
 		challengeHTTPError(w, err)
 		return
 	}
 	if view.Status == "verified" {
-		httpapi.OK(w, map[string]string{"status": view.Status})
+		reply := map[string]any{"status": view.Status}
+		if expiry := client.SubHDExpiry(); !expiry.IsZero() {
+			reply["grant_expires_at"] = expiry
+		}
+		httpapi.OK(w, reply)
 		return
 	}
 	httpapi.OK(w, view)
 }
 
-func (s *Service) startSubHDVerification(parent context.Context, client *online.Client, lifetime context.Context) (OnlineChallengeResult, error) {
+func (s *Service) startSubHDVerification(parent context.Context, client *online.Client, lifetime context.Context, renew bool) (OnlineChallengeResult, error) {
 	ctx, cancel := onlineLifetime(parent, lifetime)
 	defer cancel()
-	err := client.VerifySubHD(ctx)
+	start := client.VerifySubHD
+	if renew {
+		start = client.RenewSubHD
+	}
+	err := start(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if client != s.online || s.onlineClosed {
