@@ -1,10 +1,10 @@
 dist/
 .runtime/
 .local/
-internal/archiveio/check.mod
-internal/archiveio/check.sum
+.registry-main/
+plugins/hyrulesubtitle/internal/archiveio/check.mod
+plugins/hyrulesubtitle/internal/archiveio/check.sum
 node_modules/
-web/dist/
 coverage*
 *.test
 *.exe
@@ -13,5 +13,5 @@ go.work.sum
 product.md
 *_product.md
 progress.json
-/hyrule-subtitle
-/ui/
+/plugins/hyrulesubtitle/hyrule-subtitle
+/plugins/hyrulesubtitle/ui/

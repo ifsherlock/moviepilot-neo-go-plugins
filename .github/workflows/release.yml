@@ -3,7 +3,7 @@ name: Neo-Go plugin release
 on:
   push:
     tags:
-      - "v*"
+      - "*-v*"
 
 permissions:
   contents: write
@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: 4Nest/moviepilot-neo-go
-          ref: f93a23651001495fa57f1574bcd5e0e33a586cf4
+          ref: 751ddf4259ef1d34c63d10c88025618d9d14a01b
           path: .runtime/neo-core
 
       - name: Check out main for the plugin registry
@@ -35,7 +35,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: "1.27.5"
+          go-version: "1.27.0"
 
       - name: Set up Node.js
         uses: actions/setup-node@v7.2.0
@@ -50,24 +50,24 @@ jobs:
           cd .runtime/neo-core
           GOWORK=off CGO_ENABLED=0 go build -trimpath -o "$GITHUB_WORKSPACE/.runtime/mp-plugin-pack" ./cmd/mp-plugin-pack
 
-      - name: Validate and pack plugin
+      - name: Validate and pack the tagged plugin against the registry on main
         env:
           MP_PLUGIN_PACK: ${{ github.workspace }}/.runtime/mp-plugin-pack
           NEO_HOST_WEB: ${{ github.workspace }}/.runtime/neo-core/web
+          PLUGIN_REGISTRY: ${{ github.workspace }}/.registry-main/registry.json
+          PLUGIN_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
           GOPROXY: https://proxy.golang.org,direct
-        run: |
-          export PLUGIN_BASE_URL="https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/$GITHUB_REF_NAME"
-          bash scripts/build.sh
+        run: bash scripts/build.sh --tag "$GITHUB_REF_NAME"
 
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz registry.json --verify-tag --title "Hyrule Subtitle Master $GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/registry.json --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
 
       - name: Publish current registry on main
         run: |
-          cp registry.json .registry-main/registry.json
+          cp dist/registry.json .registry-main/registry.json
           git -C .registry-main config user.name "github-actions[bot]"
           git -C .registry-main config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C .registry-main add -- registry.json

@@ -1,0 +1,8 @@
+--- a/protocol.go
++++ b/protocol.go
+@@ -119,1 +119,1 @@
+-	SidebarNav []SidebarNavItem `json:"sidebar_nav,omitempty"`
++	SidebarNav []SidebarNavItem `json:"sidebar_nav"`
+@@ -131,1 +131,1 @@
+-	SidebarNav []SidebarNavItem `json:"sidebar_nav,omitempty"`
++	SidebarNav []SidebarNavItem `json:"sidebar_nav"`

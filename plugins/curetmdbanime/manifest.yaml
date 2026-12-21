@@ -1,0 +1,39 @@
+api_version: 1
+id: CureTMDbAnime
+name: 番剧分季修正
+version: 0.1.0
+runtime: binary
+binary: curetmdbanime
+storage_namespace: CureTMDbAnime
+description: 根据 CureTMDb、TVDB、Bangumi 与播出信息自动分季，统一修正搜索、订阅与整理的季集编号。
+author: ifsherlock
+author_url: https://github.com/ifsherlock/moviepilot-neo-go-plugins
+min_core_version: "1.0.8"
+permissions:
+  - subscribe:read
+  - ui:esm
+hooks: [episode.remap]
+resources:
+  max_memory_mb: 256
+http_proxy:
+  enabled: true
+  max_body_mb: 8
+  max_concurrency: 8
+  routes:
+    - {prefix: /ping, min_role: user}
+    - {prefix: /status, min_role: admin}
+    - {prefix: /catalog, min_role: admin}
+    - {prefix: /mapping, min_role: admin}
+    - {prefix: /history, min_role: admin}
+    - {prefix: /config, min_role: admin}
+    - {prefix: /rules, min_role: admin}
+    - {prefix: /sync, min_role: admin}
+    - {prefix: /preview, min_role: admin}
+cron_jobs:
+  - {id: refresh_rules, name: 同步分季规则与预热订阅, expr: "0 */6 * * *"}
+ui:
+  mode: esm
+  iframe_entry: ui/index.html
+  mount_protocol: iframe
+sidebar_nav:
+  - {nav_key: main, title: 番剧分季, icon: list-video, section: organize, permission: admin, order: 82}
