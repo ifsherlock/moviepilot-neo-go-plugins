@@ -52,3 +52,42 @@ func TestRealAdapterAppliesRulesAcrossScenesAndRestart(t *testing.T) {
 	}
 	check(start())
 }
+
+func TestPanelManifestRequiresAdmin(t *testing.T) {
+	p, err := newPlugin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Inspect the embedded manifest, the actual host authorization boundary.
+	encoded, err := json.Marshal(p.Manifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var proxy struct {
+		Routes []struct {
+			Prefix  string
+			MinRole string `json:"min_role"`
+		} `json:"routes"`
+	}
+	if err := json.Unmarshal(raw["http_proxy"], &proxy); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/catalog", "/mapping", "/history"} {
+		found := false
+		for _, route := range proxy.Routes {
+			if route.Prefix == path {
+				found = true
+				if route.MinRole != "admin" {
+					t.Fatalf("%s has role %q", path, route.MinRole)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("missing route %s", path)
+		}
+	}
+}

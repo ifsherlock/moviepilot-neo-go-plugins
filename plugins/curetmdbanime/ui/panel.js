@@ -35,6 +35,68 @@ function parseRules(text) {
   return normalizeRules(JSON.parse(text))
 }
 
+function mappingInput(values) {
+  const result = {}
+  const fields = { tmdb_id: ['TMDB ID', 1], source_season: ['源季号', 0], source_episode: ['源起始集', 1],
+    season: ['目标季号', 0], episode: ['目标起始集', 1], count: ['连续集数', 1] }
+  for (const [key, [label, minimum]] of Object.entries(fields)) {
+    result[key] = integer(String(values[key]).trim(), label, minimum)
+    if (key !== 'tmdb_id' && result[key] > 100000) throw new Error(label + '不能超过 100000')
+  }
+  if (result.episode + result.count - 1 > 100000 || result.source_episode + result.count - 1 > 100000) {
+    throw new Error('连续集号不能超过 100000')
+  }
+  return result
+}
+
+function mergeMapping(rules, values) {
+  const input = mappingInput(values)
+  // 从当前编辑器快照复制，完整保留其他作品及上游扩展字段。
+  const next = parseRules(JSON.stringify(rules))
+  const id = String(input.tmdb_id)
+  if (!Object.hasOwn(next, id)) next[id] = { seasons: [] }
+  const series = next[id]
+  if (!series || !Array.isArray(series.seasons)) throw new Error('此作品的 seasons 无效，请先修正高级 JSON')
+  const overlaps = (a, count, b, size) => a < b + size && b < a + count
+  const seen = new Set()
+  for (const season of series.seasons) {
+    if (!season || !Number.isInteger(season.season_number) || seen.has(season.season_number) ||
+        !Number.isInteger(season.episode_count) || season.episode_count < 1 ||
+        (season.include !== undefined && !Array.isArray(season.include))) {
+      throw new Error('已有季规则无效，请先修正高级 JSON')
+    }
+    seen.add(season.season_number)
+    for (const item of season.include ?? []) {
+      if (!item || !Number.isInteger(item.order) || item.order < 1 ||
+          !Number.isInteger(item.count ?? 1) || (item.count ?? 1) < 0) {
+        throw new Error('已有 include 无效，请先修正高级 JSON')
+      }
+      const count = item.count || 1
+      if (season.season_number === input.season && overlaps(item.order, count, input.episode, input.count)) {
+        throw new Error('目标季集与已有映射重叠，请在高级 JSON 中调整')
+      }
+      const type = item.type || (item.tmdbid != null && item.season_number == null && item.episode_number == null ? 'movie' : 'tv')
+      if (type === 'tv' && (item.tmdbid ?? input.tmdb_id) === input.tmdb_id &&
+          item.season_number === input.source_season && overlaps(item.episode_number, count, input.source_episode, input.count)) {
+        throw new Error('源季集已被映射，请在高级 JSON 中调整')
+      }
+    }
+  }
+  let target = series.seasons.find(season => season.season_number === input.season)
+  if (!target) {
+    target = { season_number: input.season, episode_count: 0, include: [] }
+    series.seasons.push(target)
+  }
+  target.episode_count = Math.max(target.episode_count, input.episode + input.count - 1)
+  if (series.seasons.reduce((total, season) => total + season.episode_count, 0) > 100000) {
+    throw new Error('全剧总集数不能超过 100000')
+  }
+  if (!target.include) target.include = []
+  target.include.push({ order: input.episode, season_number: input.source_season,
+    episode_number: input.source_episode, count: input.count })
+  return next
+}
+
 function integer(value, label, minimum) {
   const number = Number(value)
   if (!/^[0-9]+$/.test(value) || !Number.isSafeInteger(number) || number < minimum) {
@@ -95,7 +157,7 @@ function showPreview(result, input, data) {
     targets.append(element('div', coordinates(segment)))
   }
   mapping.append(element('strong', coordinates(input)), element('span', '→'), targets)
-  const nodes = [element('h2', updated ? '季集将调整' : '保留原编号'), mapping,
+  const nodes = [element('h2', updated ? '仅预览 · 季集将调整' : '仅预览 · 保留原编号'), mapping,
     element('p', '来源 · ' + (source || '未提供')), element('p', '依据 · ' + (reason || '未提供'))]
   if (warnings?.length) {
     const list = element('ul', '', 'warn')
@@ -104,6 +166,62 @@ function showPreview(result, input, data) {
   }
   result.replaceChildren(...nodes)
   result.hidden = false
+}
+
+function showSeries(result, series) {
+  const nodes = [element('h2', (series.title || '未命名作品') + ' · TMDB ' + series.tmdb_id),
+    element('p', '参考来源 · ' + (series.source || '未提供') + ' / 规则来源 · ' + (series.rule_source || '未提供'))]
+  if (series.error) nodes.push(element('p', series.error, 'error'))
+  if (!series.ready) nodes.push(element('p', '映射尚未就绪，请稍后再次点击「查看 / 构建映射」。', 'warn'))
+  for (const warning of series.warnings ?? []) nodes.push(element('p', warning, 'warn'))
+  if (series.seasons?.length) {
+    nodes.push(element('p', '目标分季 · ' + series.seasons.map(season =>
+      'S' + String(season.season_number).padStart(2, '0') + '（' + season.episode_count + ' 集）').join('、')))
+  }
+  const mappings = series.mappings ?? []
+  if (mappings.length) {
+    const wrapper = element('div', '', 'table-scroll')
+    const table = element('table', '', 'mapping-table')
+    table.append(element('caption', '源季集 → 目标季集（' + mappings.length + ' 集）'))
+    const head = element('thead', '')
+    const headers = element('tr', '')
+    headers.append(element('th', '源季集'), element('th', '目标季集'), element('th', '变化'))
+    head.append(headers)
+    const body = element('tbody', '')
+    for (const item of mappings) {
+      const changed = item.source_season !== item.season || item.source_episode !== item.episode
+      const row = element('tr', '', changed ? 'changed-row' : '')
+      row.append(element('td', coordinates({ season: item.source_season, episodes: [item.source_episode] })),
+        element('td', coordinates({ season: item.season, episodes: [item.episode] })),
+        element('td', changed ? '已映射' : '编号保持', changed ? 'ok' : ''))
+      body.append(row)
+    }
+    table.append(head, body)
+    wrapper.append(table)
+    nodes.push(wrapper)
+  } else if (series.ready) nodes.push(element('p', '此作品暂无逐集映射。'))
+  result.replaceChildren(...nodes)
+}
+
+function showHistory(result, entries) {
+  const nodes = []
+  for (const entry of entries) {
+    const card = element('article', '', 'well')
+    card.append(element('h2', (entry.title || '未命名作品') + ' · TMDB ' + entry.tmdb_id),
+      element('p', entry.time + ' · 场景 ' + entry.scene),
+      element('p', entry.updated ? '本次调用已修正季集' : '本次调用保留原编号', entry.updated ? 'ok' : ''))
+    const mapping = element('div', '', 'mapping')
+    const targets = element('div', '')
+    for (const segment of entry.segments?.length ? entry.segments : [entry.original]) {
+      targets.append(element('div', coordinates(segment)))
+    }
+    mapping.append(element('strong', coordinates(entry.original)), element('span', '→'), targets)
+    card.append(mapping, element('p', '来源 · ' + (entry.source || '未提供')),
+      element('p', '依据 · ' + (entry.reason || '未提供')))
+    for (const warning of entry.warnings ?? []) card.append(element('p', warning, 'warn'))
+    nodes.push(card)
+  }
+  result.replaceChildren(...(nodes.length ? nodes : [element('p', '暂无真实处理记录。执行整理等任务后，点击刷新记录。')]))
 }
 
 function mount() {
@@ -120,7 +238,7 @@ function mount() {
   const loading = new Set()
   let status
   let busy = false
-  let active = 'config'
+  let active = 'mapping'
   let pendingTab
 
   function message(id, text, tone = '') {
@@ -186,6 +304,10 @@ function mount() {
     byId('refresh').disabled = busy || loading.has('status')
     byId('sync').disabled = loading.has('status') || changed('config') || !sourceList.querySelector('.active:checked')
     byId('empty').hidden = sourceList.childElementCount !== 0
+    byId('mappingEditor').querySelector('fieldset').disabled = busy || !saved.has('rules') || loading.has('rules')
+    byId('mappingQuery').querySelector('button').disabled = busy || loading.has('mapping')
+    byId('catalogRefresh').disabled = busy || loading.has('catalog')
+    byId('historyRefresh').disabled = busy || loading.has('history')
     for (const tab of tabs) tab.disabled = busy
   }
 
@@ -282,11 +404,13 @@ function mount() {
         if (page === 'config') writeSettings(data)
         else byId('json').value = JSON.stringify(normalizeRules(data.rules), null, 2)
         saved.set(page, snapshot(page))
+        if (page === 'rules') message('mappingSaveMessage', '')
         forms[page].hidden = false
         message(note, '')
       }
     } catch (error) {
       message(note, '加载失败 · ' + error.message, 'error')
+      if (page === 'rules') message('mappingSaveMessage', '本地规则加载失败，请到分季规则页重试：' + error.message, 'error')
       if (isStatus) message('proxyStatus', '代理状态读取失败，请刷新状态。', 'error')
       if (retry) retry.hidden = false
     } finally {
@@ -313,6 +437,7 @@ function mount() {
     }
     byId(page + 'Tab').focus()
     if (page === 'rules' && !saved.has(page)) load(page)
+    if (page === 'history') loadHistory()
   }
 
   for (const [index, tab] of tabs.entries()) {
@@ -368,6 +493,7 @@ function mount() {
     byId('result').hidden = true
     message(page + 'Message', page === 'config' ? '设置与来源已保存' : '本地规则已保存', 'ok')
     load('status')
+    if (page === 'rules') loadCatalog()
   }
 
   async function sync() {
@@ -398,6 +524,105 @@ function mount() {
       load('status')
     }
   }
+
+  async function viewLoad(key, note, task) {
+    if (loading.has(key)) return
+    loading.add(key)
+    message(note, '正在加载…')
+    updateControls()
+    try {
+      await task()
+      message(note, '')
+    } catch (error) {
+      message(note, error.message, 'error')
+    } finally {
+      loading.delete(key)
+      updateControls()
+    }
+  }
+
+  function loadCatalog() {
+    return viewLoad('catalog', 'catalogMessage', async () => {
+      const data = await request('/catalog')
+      if (!Array.isArray(data.series)) throw new Error('作品列表格式错误，请刷新重试')
+      const options = [], cards = []
+      for (const series of data.series) {
+        const option = element('option', series.title || '未命名作品')
+        option.value = series.tmdb_id
+        options.push(option)
+        const button = element('button', (series.title || '未命名作品') + ' · ' + series.tmdb_id +
+          (series.error ? ' · 构建失败' : series.ready ? ' · 已就绪' : ' · 待构建'))
+        button.type = 'button'
+        button.onclick = () => {
+          if (busy) return
+          byId('mappingID').value = series.tmdb_id
+          byId('addTmdb').value = series.tmdb_id
+          loadMapping()
+        }
+        cards.push(button)
+      }
+      byId('seriesOptions').replaceChildren(...options)
+      byId('catalogList').replaceChildren(...(cards.length ? cards : [element('p', '暂无已构建作品，输入 TMDB ID 查看或构建映射。')]))
+    })
+  }
+
+  function loadMapping() {
+    return viewLoad('mapping', 'mappingMessage', async () => {
+      byId('mappingResult').replaceChildren()
+      const id = integer(byId('mappingID').value.trim(), 'TMDB ID', 1)
+      byId('addTmdb').value = id
+      const series = await request('/mapping?tmdb_id=' + id)
+      showSeries(byId('mappingResult'), series)
+    })
+  }
+
+  function loadHistory() {
+    return viewLoad('history', 'historyMessage', async () => {
+      const data = await request('/history')
+      if (!Array.isArray(data.entries)) throw new Error('处理记录格式错误，请刷新重试')
+      showHistory(byId('historyList'), data.entries)
+    })
+  }
+
+  function readMapping() {
+    return mappingInput(Object.fromEntries(Object.entries({ tmdb_id: 'addTmdb', source_season: 'addSourceSeason',
+      source_episode: 'addSourceEpisode', season: 'addTargetSeason', episode: 'addTargetEpisode', count: 'addCount' })
+      .map(([key, id]) => [key, byId(id).value])))
+  }
+
+  byId('mappingEditor').oninput = () => {
+    message('mappingSaveMessage', '')
+    try {
+      const input = readMapping()
+      const range = (season, episode) => coordinates({ season, episodes: [episode] }) +
+        (input.count > 1 ? ' 至 ' + coordinates({ season, episodes: [episode + input.count - 1] }) : '')
+      byId('mappingSummary').textContent = '将保存：' + range(input.source_season, input.source_episode) + ' → ' +
+        range(input.season, input.episode) + '，共 ' + input.count + ' 集。'
+    } catch (error) {
+      byId('mappingSummary').textContent = error.message
+    }
+  }
+  byId('mappingEditor').onsubmit = event => {
+    event.preventDefault()
+    if (!saved.has('rules')) return
+    run('mappingSave', '正在添加并保存全部本地规则…', async () => {
+      const input = readMapping()
+      const rules = mergeMapping(parseRules(byId('json').value), input)
+      await request('/rules', 'PUT', { rules })
+      byId('json').value = JSON.stringify(rules, null, 2)
+      saved.set('rules', snapshot('rules'))
+      message('rulesMessage', '本地规则已保存', 'ok')
+      message('mappingSaveMessage', '映射与全部本地规则已保存。实际调用结果请看处理记录。', 'ok')
+      byId('result').hidden = true
+      byId('mappingID').value = input.tmdb_id
+      await loadMapping()
+      loadCatalog()
+      load('status')
+    })
+  }
+  byId('mappingQuery').onsubmit = event => { event.preventDefault(); if (!busy) loadMapping() }
+  byId('catalogRefresh').onclick = loadCatalog
+  byId('historyRefresh').onclick = loadHistory
 
   for (const [page, form] of Object.entries(forms)) {
     form.oninput = event => {
@@ -464,10 +689,13 @@ function mount() {
   }
   load('status')
   load('config')
+  load('rules')
+  loadCatalog()
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { parseRules, previewInput, proxyAddress, validateSources, showPreview, request }
+  module.exports = { parseRules, previewInput, proxyAddress, validateSources, showPreview, request,
+    mappingInput, mergeMapping, showSeries, showHistory }
 } else {
   mount()
 }

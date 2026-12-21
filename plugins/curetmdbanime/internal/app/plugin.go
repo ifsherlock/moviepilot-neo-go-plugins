@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"sync"
 	"time"
@@ -30,6 +31,7 @@ type Plugin struct {
 	superuser     string
 	hookAvailable bool
 	lastError     string
+	history       []historyEntry
 	client        *http.Client
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -46,6 +48,7 @@ type runtime struct {
 	slots    chan struct{}
 	jobs     sync.WaitGroup
 	metadata http.Handler
+	rules    map[int]seriesView
 }
 
 // New constructs the plugin without touching the host or making network calls.
@@ -109,14 +112,17 @@ func (p *Plugin) Init(ctx context.Context, host *pluginsdk.HostClient, req plugi
 
 func (p *Plugin) buildRuntime(s diskState) (*runtime, error) {
 	parts := make([]json.RawMessage, 0, len(s.Config.Sources)+1)
+	labels := []string{}
 	for _, src := range s.Config.Sources {
 		if src.Enabled {
 			if data, ok := s.Sources[src.ID]; ok && len(data.Rules) > 0 {
 				parts = append(parts, data.Rules)
+				labels = append(labels, "subscription:"+src.ID)
 			}
 		}
 	}
 	parts = append(parts, s.Rules) // Later documents override entire works, so local rules win.
+	labels = append(labels, "local")
 	rules, err := p.codec.Merge(parts)
 	if err != nil {
 		return nil, err
@@ -131,6 +137,11 @@ func (p *Plugin) buildRuntime(s diskState) (*runtime, error) {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	rt := &runtime{ctx: ctx, cancel: cancel, resolver: resolver, cache: map[int]*cacheEntry{}, slots: make(chan struct{}, 4)}
+	rt.rules, err = ruleViews(rules, parts, labels)
+	if err != nil {
+		rt.close()
+		return nil, err
+	}
 	rt.metadata = tmdbproxy.New(metadataProvider{rt})
 	return rt, nil
 }
@@ -316,6 +327,7 @@ func (p *Plugin) OnEpisodeRemap(ctx context.Context, req pluginsdk.EpisodeRemapR
 				continue
 			}
 			d := decide(it, e.mapping, cfg)
+			p.recordDecision(req.Scene, it, d)
 			if d.Updated {
 				out.Results = append(out.Results, pluginsdk.EpisodeRemapResult{Index: it.Index, Updated: true, Source: "CureTMDbAnime: " + d.Source, Segments: d.Segments})
 			}
@@ -337,7 +349,25 @@ func (p *Plugin) HandleAction(ctx context.Context, req *pluginsdk.ActionRequest)
 	if req.Role != "admin" && !req.IsSuperuser && req.Action != "/ping" {
 		return pluginsdk.JSON(403, map[string]any{"success": false, "message": "需要管理员权限"})
 	}
-	data, code, err := p.action(ctx, req.Method, req.Action, req.Body)
+	target, err := url.ParseRequestURI(req.Action)
+	if err != nil {
+		return pluginsdk.JSON(400, map[string]any{"success": false, "message": "请求路径无效"})
+	}
+	query, err := url.ParseQuery(target.RawQuery)
+	if err != nil {
+		return pluginsdk.JSON(400, map[string]any{"success": false, "message": "查询参数无效"})
+	}
+	for key, value := range req.Query {
+		if values, ok := query[key]; ok {
+			if len(values) != 1 || values[0] != value {
+				return pluginsdk.JSON(400, map[string]any{"success": false, "message": "查询参数冲突"})
+			}
+		} else {
+			query.Set(key, value)
+		}
+	}
+	target.RawQuery = query.Encode()
+	data, code, err := p.action(ctx, req.Method, target.RequestURI(), req.Body)
 	if err != nil {
 		return pluginsdk.JSON(code, map[string]any{"success": false, "message": err.Error()})
 	}

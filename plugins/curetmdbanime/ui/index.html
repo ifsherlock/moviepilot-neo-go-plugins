@@ -17,7 +17,9 @@
   <div id="status" role="status">正在读取运行状态…</div>
   <div class="row">
     <div role="tablist" aria-label="动漫分季">
-      <button role="tab" aria-selected="true" id="configTab" aria-controls="config">设置与来源</button>
+      <button role="tab" aria-selected="true" id="mappingTab" aria-controls="mapping">分季映射</button>
+      <button role="tab" aria-selected="false" tabindex="-1" id="historyTab" aria-controls="history">处理记录</button>
+      <button role="tab" aria-selected="false" tabindex="-1" id="configTab" aria-controls="config">设置与来源</button>
       <button role="tab" aria-selected="false" tabindex="-1" id="rulesTab" aria-controls="rules">分季规则</button>
       <button role="tab" aria-selected="false" tabindex="-1" id="previewTab" aria-controls="preview">识别预览</button>
     </div>
@@ -30,7 +32,42 @@
       <button id="leave">保留草稿并切换</button>
     </div>
   </div>
-  <section role="tabpanel" id="config" aria-labelledby="configTab">
+  <section role="tabpanel" id="mapping" aria-labelledby="mappingTab">
+    <div class="row"><div><h2>分季映射</h2><p>查看作品的源编号、目标编号与来源依据。实际调用结果请看「处理记录」。</p></div><button id="catalogRefresh" type="button">刷新作品</button></div>
+    <form id="mappingQuery" class="row">
+      <label>作品 TMDB ID<input id="mappingID" inputmode="numeric" list="seriesOptions" required placeholder="输入编号或选择已构建作品"></label>
+      <button type="submit">查看 / 构建映射</button>
+    </form>
+    <datalist id="seriesOptions"></datalist>
+    <p id="catalogMessage" role="status"></p>
+    <div id="catalogList" class="series-list"></div>
+    <p id="mappingMessage" role="status"></p>
+    <div id="mappingResult" aria-live="polite"></div>
+    <div class="divider">
+      <h2>添加映射</h2>
+      <p>指定连续剧集的源编号与目标编号。保存会同时提交高级 JSON 的当前草稿；已有映射冲突时请到规则页调整。</p>
+      <form id="mappingEditor">
+        <fieldset disabled>
+          <div class="mapping-fields">
+            <label>作品 TMDB ID<input id="addTmdb" inputmode="numeric" list="seriesOptions" required></label>
+            <label>源季号<input id="addSourceSeason" type="number" min="0" max="100000" value="1" required></label>
+            <label>源起始集<input id="addSourceEpisode" type="number" min="1" max="100000" value="1" required></label>
+            <label>目标季号<input id="addTargetSeason" type="number" min="0" max="100000" value="2" required></label>
+            <label>目标起始集<input id="addTargetEpisode" type="number" min="1" max="100000" value="1" required></label>
+            <label>连续集数<input id="addCount" type="number" min="1" max="100000" value="12" required></label>
+          </div>
+          <p id="mappingSummary"></p>
+          <div class="row footer"><span id="mappingSaveMessage" role="status"></span><button class="primary" type="submit">添加映射并保存全部本地规则</button></div>
+        </fieldset>
+      </form>
+    </div>
+  </section>
+  <section role="tabpanel" id="history" aria-labelledby="historyTab" hidden>
+    <div class="row"><div><h2>真实处理记录</h2><p>显示后端最近的季集修正调用、调用场景及依据。预览不写入这里；文件落盘结果请结合 Neo 整理任务查看。</p></div><button id="historyRefresh" type="button">刷新记录</button></div>
+    <p id="historyMessage" role="status"></p>
+    <div id="historyList" class="series-list"></div>
+  </section>
+  <section role="tabpanel" id="config" aria-labelledby="configTab" hidden>
     <div class="row load"><span id="configLoad" role="status">正在读取设置…</span><button id="configRetry" hidden>重试加载设置</button></div>
     <form id="settings" autocomplete="off" hidden>
       <fieldset disabled>
@@ -145,7 +182,7 @@
   </section>
   <section role="tabpanel" id="preview" aria-labelledby="previewTab" hidden>
     <h2>预览季集映射</h2>
-    <p>使用已保存的设置和规则，按原始集号查看识别结果。</p>
+    <p>仅预览：使用已保存的设置和规则查看识别结果，不执行文件整理，也不生成真实处理记录。</p>
     <form id="probe">
       <fieldset>
         <div class="fields">

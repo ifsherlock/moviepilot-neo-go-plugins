@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/4Nest/moviepilot-neo-go/pkg/pluginsdk"
@@ -98,7 +100,30 @@ func (p *Plugin) status() map[string]any {
 }
 
 func (p *Plugin) action(ctx context.Context, method, path string, body []byte) (any, int, error) {
+	u, err := url.ParseRequestURI(path)
+	if err != nil {
+		return nil, 400, fmt.Errorf("请求路径无效")
+	}
+	path = strings.TrimSuffix(u.Path, "/")
 	switch {
+	case path == "/catalog" && method == http.MethodGet:
+		return p.catalog(), 200, nil
+	case path == "/history" && method == http.MethodGet:
+		return p.historyView(), 200, nil
+	case path == "/mapping" && method == http.MethodGet:
+		query, err := url.ParseQuery(u.RawQuery)
+		if err != nil {
+			return nil, 400, fmt.Errorf("查询参数无效")
+		}
+		values := query["tmdb_id"]
+		if len(values) != 1 {
+			return nil, 400, fmt.Errorf("请提供唯一的 TMDB ID")
+		}
+		id, err := strconv.Atoi(values[0])
+		if err != nil || id <= 0 {
+			return nil, 400, fmt.Errorf("TMDB ID 必须是正整数")
+		}
+		return p.mappingView(ctx, id)
 	case path == "/ping" && method == http.MethodGet:
 		return map[string]bool{"ok": true}, 200, nil
 	case path == "/config" && method == http.MethodGet:
@@ -225,7 +250,7 @@ func (p *Plugin) action(ctx context.Context, method, path string, body []byte) (
 		}
 		return decide(pluginsdk.EpisodeRemapItem{TMDBID: req.TMDBID, BeginSeason: &req.Season, EpisodeList: req.Episodes, Title: req.Title, PublishTime: req.PublishTime}, entry.mapping, cfg), 200, nil
 	default:
-		if path == "/ping" || path == "/config" || path == "/rules" || path == "/status" || path == "/preview" || path == "/sync" {
+		if path == "/catalog" || path == "/mapping" || path == "/history" || path == "/ping" || path == "/config" || path == "/rules" || path == "/status" || path == "/preview" || path == "/sync" {
 			return nil, 405, fmt.Errorf("请求方法不支持")
 		}
 		return nil, 404, fmt.Errorf("接口不存在")
@@ -248,7 +273,7 @@ func (p *Plugin) ServeProxyHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 413, "规则文件超过 8 MiB")
 		return
 	}
-	data, code, err := p.action(r.Context(), r.Method, strings.TrimSuffix(r.URL.Path, "/"), body)
+	data, code, err := p.action(r.Context(), r.Method, r.URL.RequestURI(), body)
 	if err != nil {
 		writeError(w, code, err.Error())
 		return

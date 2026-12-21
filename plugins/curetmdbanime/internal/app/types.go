@@ -47,11 +47,11 @@ type diskState struct {
 
 // Episode records the direction of an upstream-to-logical episode mapping.
 type Episode struct {
-	SourceSeason  int
-	SourceEpisode int
-	Season        int
-	Episode       int
-	AirDate       string
+	SourceSeason  int    `json:"source_season"`
+	SourceEpisode int    `json:"source_episode"`
+	Season        int    `json:"season"`
+	Episode       int    `json:"episode"`
+	AirDate       string `json:"air_date,omitempty"`
 }
 
 // Mapping is an immutable, complete mapping for one TMDB series.

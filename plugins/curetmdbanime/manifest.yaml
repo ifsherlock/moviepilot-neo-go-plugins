@@ -22,6 +22,9 @@ http_proxy:
   routes:
     - {prefix: /ping, min_role: user}
     - {prefix: /status, min_role: admin}
+    - {prefix: /catalog, min_role: admin}
+    - {prefix: /mapping, min_role: admin}
+    - {prefix: /history, min_role: admin}
     - {prefix: /config, min_role: admin}
     - {prefix: /rules, min_role: admin}
     - {prefix: /sync, min_role: admin}
