@@ -1,105 +1,84 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+export GOWORK=off CGO_ENABLED=0 GOFLAGS=-mod=readonly
 
-build_ui=true
-case "${1:-}" in
-  '') ;;
-  --prebuilt-ui) build_ui=false ;;
-  *) printf 'Usage: bash scripts/build.sh [--prebuilt-ui]
-' >&2; exit 2 ;;
-esac
-if [[ $# -gt 1 ]]; then
-  printf 'Usage: bash scripts/build.sh [--prebuilt-ui]
-' >&2
-  exit 2
-fi
-
-skip_process="${PLUGIN_SKIP_PROCESS:-false}"
-root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-cd "$root"
-export GOWORK=off CGO_ENABLED=0 GO111MODULE=on
-
-for tool in go node cp chmod patch; do
-  command -v "$tool" >/dev/null || { printf 'Missing command: %s
-' "$tool" >&2; exit 1; }
+plugin=''
+tag=''
+prebuilt=false
+while (($#)); do
+  case "$1" in
+    --plugin) plugin="${2:?missing plugin directory}"; shift ;;
+    --tag) tag="${2:?missing tag}"; shift ;;
+    --prebuilt-ui) prebuilt=true ;;
+    *) echo 'Usage: bash scripts/build.sh [--plugin DIR | --tag DIR-vVERSION] [--prebuilt-ui]' >&2; exit 2 ;;
+  esac
+  shift
 done
-plugin_pack="${MP_PLUGIN_PACK:-mp-plugin-pack}"
-command -v "$plugin_pack" >/dev/null || { printf 'Missing mp-plugin-pack: %s
-' "$plugin_pack" >&2; exit 1; }
-base_url="${PLUGIN_BASE_URL:-}"
-[[ -n "$base_url" ]] || { printf 'Set PLUGIN_BASE_URL to this version GitHub Release URL
-' >&2; exit 1; }
+rows="$(go run ./scripts -plugin "$plugin" -tag "$tag")"
+packer="${MP_PLUGIN_PACK:-mp-plugin-pack}"
+command -v "$packer" >/dev/null || { echo "Missing packer: $packer" >&2; exit 1; }
+base_url="${PLUGIN_BASE_URL:?set PLUGIN_BASE_URL to the release download URL}"
 targets="${PLUGIN_TARGETS:-linux/amd64,linux/arm64,linux/arm/v7,darwin/arm64}"
+[[ ! -L .runtime && ! -L dist ]] || { echo 'Build directories must not be symlinks' >&2; exit 1; }
+mkdir -p .runtime dist
+runtime="$(pwd -P)/.runtime"
+[[ "$(realpath .runtime)" == "$runtime" ]] || { echo 'Unexpected .runtime path' >&2; exit 1; }
+work="$(mktemp -d "$runtime/build.XXXXXXXX")"
+cleanup() {
+  local resolved
+  resolved="$(realpath "$work")" || return 1
+  if [[ "$resolved" != "$work" || "$(dirname "$resolved")" != "$runtime" || "$resolved" != "$runtime"/build.???????? ]]; then
+    echo "Refusing to clean unexpected path: $resolved" >&2
+    return 1
+  fi
+  rm -rf -- "$resolved"
+}
+trap cleanup EXIT
+mkdir "$work/out"
+cp "${PLUGIN_REGISTRY:-registry.json}" "$work/out/registry.json"
 
-if [[ -L .runtime ]]; then
-  printf '.runtime must be a local build directory, not a symlink
-' >&2
-  exit 1
-fi
-mkdir -p .runtime
-runtime="$(cd .runtime && pwd -P)"
-[[ "$runtime" == "$root/.runtime" ]] || { printf 'Unexpected runtime directory
-' >&2; exit 1; }
+prepare_sdk() {
+  local module=github.com/4Nest/moviepilot-neo-go/pkg/pluginsdk source
+  go mod download "$module"
+  source="$(go list -m -f '{{.Dir}}' "$module")"
+  if command -v cygpath >/dev/null; then source="$(cygpath -u "$source")"; fi
+  cp -R "$source" "$stage/sdk"
+  chmod -R u+w "$stage/sdk"
+  cp "$src/compat/sdk/storage_subtitle.go.txt" "$stage/sdk/storage_subtitle.go"
+  tr -d '\r' < "$src/compat/sdk/sidebar-nav.patch" | patch --batch --forward -p1 -d "$stage/sdk"
+  (cd "$stage" && go mod edit "-replace=$module=./sdk")
+}
 
-sdk_module=github.com/4Nest/moviepilot-neo-go/pkg/pluginsdk
-cp go.mod .runtime/build.mod
-cp go.sum .runtime/build.sum
-sdk_version="$(go mod edit -modfile=.runtime/build.mod -json | node -e '
-let text = "";
-process.stdin.on("data", chunk => text += chunk);
-process.stdin.on("end", () => {
-  const dependency = JSON.parse(text).Require?.find(item => item.Path === process.argv[1]);
-  if (!dependency?.Version || !/^v[0-9]+\.[0-9]+\.[0-9]+(?:[-+].*)?$/.test(dependency.Version)) {
-    throw new Error("go.mod must pin the official plugin SDK version");
-  }
-  process.stdout.write(dependency.Version);
-});' "$sdk_module")"
-printf 'Preparing official SDK %s
-' "$sdk_version"
-go mod download -modfile=.runtime/build.mod -json "$sdk_module@$sdk_version" > .runtime/sdk-download.json
-sdk_source="$(node -e '
-const metadata = require("./.runtime/sdk-download.json");
-if (metadata.Error || !metadata.Dir || !metadata.Sum) throw new Error(metadata.Error || "Incomplete SDK download");
-process.stdout.write(metadata.Dir);')"
-if command -v cygpath >/dev/null; then sdk_source="$(cygpath -u "$sdk_source")"; fi
-if [[ -e .runtime/sdk || -L .runtime/sdk ]]; then
-  [[ -d .runtime/sdk && ! -L .runtime/sdk && "$(cd .runtime/sdk && pwd -P)" == "$runtime/sdk" ]] || {
-    printf 'Refusing to replace an SDK directory outside .runtime
-' >&2; exit 1;
-  }
-  rm -rf -- "$runtime/sdk"
-fi
-mkdir .runtime/sdk
-cp -R "$sdk_source/." .runtime/sdk/
-chmod -R u+w .runtime/sdk
-cp compat/sdk/storage_subtitle.go .runtime/sdk/storage_subtitle.go
-for sdk_patch in compat/sdk/*.patch; do
-  patch -s -p1 -d .runtime/sdk < "$sdk_patch"
-done
-go mod edit -modfile=.runtime/build.mod "-replace=$sdk_module=./.runtime/sdk"
-go mod download -modfile=.runtime/build.mod
-export GOFLAGS='-modfile=.runtime/build.mod'
-
-go test -mod=readonly ./...
-go vet -mod=readonly ./...
-
-if [[ "$build_ui" == true ]]; then
-  node web/scripts/run.mjs check
-fi
-ui_source=web/dist/HyruleSubtitle/ui
-[[ -f "$ui_source/iframe.html" ]] || { printf 'Missing built UI entry: %s/iframe.html
-' "$ui_source" >&2; exit 1; }
-if [[ -e ui || -L ui ]]; then
-  [[ -d ui && ! -L ui ]] || { printf 'ui must be a generated directory
-' >&2; exit 1; }
-  rm -rf -- "$root/ui"
-fi
-mkdir ui
-cp -R "$ui_source/." ui/
-
-validate_args=(plugin validate --build .)
-if [[ "$skip_process" == true ]]; then
-  validate_args+=(--skip-process)
-fi
-"$plugin_pack" "${validate_args[@]}"
-"$plugin_pack" plugin pack . --out dist --targets "$targets" --registry registry.json --base-url "$base_url"
+while IFS=$'\t' read -r dir id version binary; do
+  echo "Building $id $version ($dir)"
+  src="plugins/$dir"
+  stage="$work/$dir"
+  dest="$stage/$src"
+  mkdir -p "$dest"
+  cp go.mod go.sum "$stage/"
+  if [[ -d "$src/compat/sdk" ]]; then prepare_sdk; fi
+  if compgen -G "$src/tests/*.test.cjs" >/dev/null; then node --test "$src"/tests/*.test.cjs; fi
+  if [[ -f "$src/ui/package.json" && "$prebuilt" == false ]]; then
+    npm --prefix "$src/ui" run build
+  fi
+  # Preserve the Go import path. Validation writes its binary only into this fresh copy.
+  tar -C "$src" --exclude='./web' --exclude='./compat' --exclude=node_modules --exclude=product.md --exclude=.local -cf - . | tar -C "$dest" -xf -
+  (cd "$stage" && go test -p 2 "./$src/..." && go vet "./$src/...")
+  if [[ -f "$src/web/scripts/run.mjs" ]]; then
+    if [[ "$prebuilt" == false ]]; then node "$src/web/scripts/run.mjs" check; fi
+    ui="$src/web/dist/$id/ui"
+    [[ -f "$ui/iframe.html" ]] || { echo "Missing $ui/iframe.html" >&2; exit 1; }
+    cp -R "$ui" "$dest/ui"
+  fi
+  # Windows resolves executable suffixes even for an absolute path without .exe.
+  (cd "$stage" && go build -trimpath -ldflags='-s -w' -o "$src/$binary" "./$src")
+  if [[ "$(go env GOOS)" == windows && "$binary" != *.exe ]]; then
+    cp "$dest/$binary" "$dest/$binary.exe"
+  fi
+  validate=(plugin validate)
+  if [[ "${PLUGIN_SKIP_PROCESS:-false}" == true ]]; then validate+=(--skip-process); fi
+  "$packer" "${validate[@]}" "$dest"
+  "$packer" plugin pack --out "$work/out" --targets "$targets" --base-url "$base_url" --registry "$work/out/registry.json" "$dest"
+done <<< "$rows"
+mv "$work/out/"* dist/

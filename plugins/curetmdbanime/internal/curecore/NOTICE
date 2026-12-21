@@ -1,0 +1,11 @@
+CureTMDbAnime — embedded season mapping core
+Upstream: https://github.com/wikrin/CureTMDbAnime
+Revision: 3af5bef66f40003c3c79c44f60f245bf486ab332
+Original work: wikrin and CureTMDbAnime contributors
+License: GNU Affero General Public License, version 3 (see LICENSE).
+
+Modified 2026-12-21 for moviepilot-neo-go-plugins: adapted the model,
+collection, processor, references and network packages for in-process use.
+Replaced server/CLI configuration, logging, background rule downloads and
+global lifecycle with per-engine clients, rule snapshots and cancellation.
+Added offline rule compilation and dated source-to-target mappings.

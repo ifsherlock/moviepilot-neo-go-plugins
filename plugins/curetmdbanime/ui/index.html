@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CTMDbA · 动漫分季</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./bridge.js"></script>
+  <script defer src="./panel.js"></script>
+</head>
+<body>
+<main>
+  <header class="row">
+    <h1>CTMDbA <span>动漫分季</span></h1>
+    <button id="refresh" type="button">刷新状态</button>
+  </header>
+  <div id="status" role="status">正在读取运行状态…</div>
+  <div class="row">
+    <div role="tablist" aria-label="动漫分季">
+      <button role="tab" aria-selected="true" id="configTab" aria-controls="config">设置与来源</button>
+      <button role="tab" aria-selected="false" tabindex="-1" id="rulesTab" aria-controls="rules">分季规则</button>
+      <button role="tab" aria-selected="false" tabindex="-1" id="previewTab" aria-controls="preview">识别预览</button>
+    </div>
+    <span id="dirty" class="warn" role="status"></span>
+  </div>
+  <div id="switchNote" class="well row" hidden>
+    <span id="switchText" role="alert"></span>
+    <div class="actions">
+      <button id="stay">继续编辑</button>
+      <button id="leave">保留草稿并切换</button>
+    </div>
+  </div>
+  <section role="tabpanel" id="config" aria-labelledby="configTab">
+    <div class="row load"><span id="configLoad" role="status">正在读取设置…</span><button id="configRetry" hidden>重试加载设置</button></div>
+    <form id="settings" autocomplete="off" hidden>
+      <fieldset disabled>
+        <div class="columns">
+          <div>
+            <h2>识别方式</h2>
+            <div class="well">
+              <label class="toggle">启用插件<input id="enabled" type="checkbox" role="switch"></label>
+              <label class="toggle">
+                <span>自动生成分季映射<small id="autoHint">关闭后仍会应用人工规则。</small></span>
+                <input id="auto_enabled" type="checkbox" role="switch" aria-label="自动生成分季映射" aria-describedby="autoHint">
+              </label>
+              <label class="toggle">优先沿用剧集组<input id="respect_episode_group" type="checkbox" role="switch" checked></label>
+            </div>
+            <label>编号方式
+              <select id="mode" aria-describedby="modeHint">
+                <option value="auto">自动判断</option>
+                <option value="source">资源使用默认编号</option>
+                <option value="logical">资源已用逻辑编号</option>
+              </select>
+            </label>
+            <p id="modeHint">自动判断遇到编号重叠时，若无法区分默认编号和逻辑编号，就保留原编号。</p>
+            <label>参考顺序
+              <select id="priority">
+                <option value="">不使用参考源</option>
+                <option value="tvdb,bangumi">TVDB → Bangumi</option>
+                <option value="bangumi,tvdb">Bangumi → TVDB</option>
+                <option value="tvdb">仅 TVDB</option>
+                <option value="bangumi">仅 Bangumi</option>
+              </select>
+            </label>
+          </div>
+          <div>
+            <h2>数据源密钥</h2>
+            <p>插件使用独立的 TMDB 密钥获取逐集播出日期。留空保留原值，勾选清除后保存才会删除。</p>
+            <label><span>TMDB 密钥 · <span id="tmdbState"></span></span><input id="tmdb_api_key" type="password" autocomplete="new-password" placeholder="留空保留原密钥"></label>
+            <label class="check"><input id="clear_tmdb_key" type="checkbox">清除 TMDB 密钥</label>
+            <label><span>TVDB 密钥 · <span id="tvdbState"></span></span><input id="tvdb_api_key" type="password" autocomplete="new-password" placeholder="留空保留原密钥"></label>
+            <label class="check"><input id="clear_tvdb_key" type="checkbox">清除 TVDB 密钥</label>
+          </div>
+        </div>
+        <div class="divider">
+          <h2>Neo 分季表</h2>
+          <div class="well">
+            <label class="toggle">向Neo提供修正后的分季表<input id="metadata_proxy_enabled" type="checkbox" role="switch" aria-describedby="proxyHint"></label>
+            <p id="proxyHint">请先启用插件并配置插件独立的 TMDB v3 密钥。代理只监听本机回环地址。</p>
+            <div class="proxyFields">
+              <label>端口<input id="metadata_proxy_port" inputmode="numeric" required aria-describedby="proxyError"></label>
+              <label>Neo 的 TMDB API 域名<input id="proxyAddress" readonly aria-describedby="proxyGuide"></label>
+              <button type="button" id="selectAddress">选中地址</button>
+            </div>
+            <p id="proxyError" class="error" role="alert"></p>
+            <p id="proxyStatus" role="status"></p>
+            <p id="proxyGuide">保存并确认代理已开启后，请管理员复制上方地址，手动填入 Neo 的「TMDB API 域名」。Neo 通常会自动补上 /3。插件不会修改全局设置。</p>
+          </div>
+        </div>
+        <div class="row divider">
+          <div><h2>远程 JSON 来源</h2><p>最多添加 8 个来源。设置有改动时请先保存，再同步已启用的来源。</p></div>
+          <div class="actions">
+            <button type="button" id="add">＋ 添加来源</button>
+            <button type="button" id="sync">立即同步</button>
+          </div>
+        </div>
+        <div id="sources"></div>
+        <p class="well" id="empty">暂无远程来源。添加一个 JSON 地址，或在「分季规则」中编辑本地规则。</p>
+        <div class="row footer"><span id="configMessage" role="status"></span><button class="primary" type="submit">保存设置</button></div>
+      </fieldset>
+    </form>
+  </section>
+  <template id="sourceTemplate">
+    <div class="source well">
+      <div class="row">
+        <label class="check"><input class="active" type="checkbox">启用来源</label>
+        <button type="button" class="remove">移除</button>
+      </div>
+      <div class="fields">
+        <label>来源 ID<input class="id" required maxlength="64" pattern="[a-zA-Z0-9_\-]{1,64}" title="仅限英文字母、数字、下划线和短横线" spellcheck="false"></label>
+        <label>名称<input class="name" required></label>
+        <label>JSON 地址<input class="url" type="url" required spellcheck="false" placeholder="https://…"></label>
+      </div>
+      <p class="history"></p>
+    </div>
+  </template>
+  <section role="tabpanel" id="rules" aria-labelledby="rulesTab" hidden>
+    <h2>高级分季规则</h2>
+    <p>粘贴 CureTMDb 的 tv.json 对象，每个键都是作品的 TMDB ID。本地规则覆盖远程来源中同一作品的规则，保存 {} 可清空本地规则。</p>
+    <p>用 <code>include</code> 明确指定原始季集范围，可离线修正。自动分季或只填写集数时，需要在「设置与来源」中配置插件独立的 TMDB 密钥。</p>
+    <div class="well example">
+      <strong>示例 · 虚构作品 ID 123456</strong>
+      <p>将第 1 季第 13–24 集映射为第 2 季第 1–12 集。</p>
+      <pre id="ruleExample">{
+  "123456": {
+    "seasons": [
+      {"season_number": 1, "episode_count": 12},
+      {"season_number": 2, "episode_count": 12, "include": [
+        {"order": 1, "season_number": 1, "episode_number": 13, "count": 12}
+      ]}
+    ]
+  }
+}</pre>
+    </div>
+    <div class="row load"><span id="rulesLoad" role="status"></span><button id="rulesRetry" hidden>重试加载规则</button></div>
+    <form id="editor" hidden>
+      <fieldset disabled>
+        <label>本地规则 · tv.json<textarea id="json" rows="13" spellcheck="false" placeholder="{}" required>{}</textarea></label>
+        <div class="row footer">
+          <span id="rulesMessage" role="status"></span>
+          <div class="actions"><button id="validate" type="button">校验格式</button><button class="primary" type="submit">保存规则</button></div>
+        </div>
+      </fieldset>
+    </form>
+  </section>
+  <section role="tabpanel" id="preview" aria-labelledby="previewTab" hidden>
+    <h2>预览季集映射</h2>
+    <p>使用已保存的设置和规则，按原始集号查看识别结果。</p>
+    <form id="probe">
+      <fieldset>
+        <div class="fields">
+          <label>TMDB ID<input id="tmdb_id" inputmode="numeric" required placeholder="作品编号"></label>
+          <label>源季号<input id="season" inputmode="numeric" value="1" required></label>
+          <label>源集号<input id="episodes" required placeholder="多集用逗号分隔，如 12, 13, 14"></label>
+        </div>
+        <div class="columns">
+          <label>原始标题（选填）<input id="title" placeholder="原始发布标题"></label>
+          <label>发布时间（选填）<input id="publish_time" placeholder="YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss"></label>
+        </div>
+        <div class="row footer"><span id="previewMessage" role="status"></span><button class="primary" type="submit">开始预览</button></div>
+      </fieldset>
+    </form>
+    <div class="well" id="result" role="status" hidden></div>
+  </section>
+  <footer>
+    <details>
+      <summary>源码与许可</summary>
+      <div class="well">
+        <p>项目源码 · 点击选中地址，复制后在浏览器打开</p>
+        <a id="repository" href="https://github.com/ifsherlock/moviepilot-neo-go-plugins" target="_blank" rel="noopener noreferrer">https://github.com/ifsherlock/moviepilot-neo-go-plugins</a>
+        <span id="copyMessage" role="status"></span>
+        <a id="licenseLink" href="./licenses/AGPL-3.0.txt" aria-controls="licenseText" aria-expanded="false">阅读 AGPL-3.0 许可证</a>
+        <iframe id="licenseText" title="AGPL-3.0 许可证全文" sandbox hidden></iframe>
+      </div>
+    </details>
+  </footer>
+</main>
+</body>
+</html>

@@ -11,7 +11,7 @@
       "runtime": "binary",
       "description": "原生字幕上传、匹配、在线搜索、调轴与 AI 识别翻译，统一管理和写回字幕。",
       "author": "ifsherlock",
-      "author_url": "https://github.com/ifsherlock/hyrule-subtitle-master",
+      "author_url": "https://github.com/ifsherlock/moviepilot-neo-go-plugins",
       "icon": "icon.png",
       "min_core_version": "1.0.8",
       "permissions": [
@@ -37,22 +37,22 @@
       },
       "artifacts": {
         "darwin/arm64": {
-          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.5/HyruleSubtitle-0.2.5-darwin-arm64.tar.gz",
+          "url": "https://github.com/ifsherlock/moviepilot-neo-go-plugins/releases/download/v0.2.5/HyruleSubtitle-0.2.5-darwin-arm64.tar.gz",
           "sha256": "d0ee1362ee730c1136ffc26a28b970e923f6a4931968662e77b455d5a881cf37",
           "size": 6126733
         },
         "linux/amd64": {
-          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.5/HyruleSubtitle-0.2.5-linux-amd64.tar.gz",
+          "url": "https://github.com/ifsherlock/moviepilot-neo-go-plugins/releases/download/v0.2.5/HyruleSubtitle-0.2.5-linux-amd64.tar.gz",
           "sha256": "e6206491d43c31e743d914fc60580d4e5af389f8576b514d23c38a8ff5e630fb",
           "size": 6433537
         },
         "linux/arm/v7": {
-          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.5/HyruleSubtitle-0.2.5-linux-armv7.tar.gz",
+          "url": "https://github.com/ifsherlock/moviepilot-neo-go-plugins/releases/download/v0.2.5/HyruleSubtitle-0.2.5-linux-armv7.tar.gz",
           "sha256": "e47c2b92418b03316b9e06eeefb13bf620df28b84c93ffc0b45042a403f830e9",
           "size": 6232631
         },
         "linux/arm64": {
-          "url": "https://github.com/ifsherlock/hyrule-subtitle-master/releases/download/v0.2.5/HyruleSubtitle-0.2.5-linux-arm64.tar.gz",
+          "url": "https://github.com/ifsherlock/moviepilot-neo-go-plugins/releases/download/v0.2.5/HyruleSubtitle-0.2.5-linux-arm64.tar.gz",
           "sha256": "969b69dbf234e812a1d1bef641e658c6e1ad28479e04d56f8a3ff62e9577df98",
           "size": 5967929
         }
