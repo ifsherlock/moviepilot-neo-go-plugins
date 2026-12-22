@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft, Captions, FileUp, Globe, RefreshCw, Sparkles } from 'lucide-react'
+import { ArrowLeft, Captions, CaptionsOff, FileUp, Globe, RefreshCw, Sparkles } from 'lucide-react'
 import { Badge, Button, Checkbox, DataTable, EmptyState, SectionHeader, SegmentedControl, Surface } from '../ui'
 import { catalogTypeName, type CatalogItem, type CatalogTarget } from '../catalog'
 import { mediaKey, mediaName, type Media } from '../types'
@@ -17,6 +17,14 @@ interface Props {
   onRefresh: () => void
   onChanged: () => void
   onOperation: (operation: MediaOperation, media: Media[]) => void
+}
+function SubtitleButton({ target, onClick }: { target: CatalogTarget; onClick: () => void }) {
+  const count = target.subtitle_count
+  const status = count == null ? '查看外挂字幕' : count === 0 ? '暂无外挂字幕' : '已有 ' + count + ' 份外挂字幕'
+  const Icon = count === 0 ? CaptionsOff : Captions
+  return <Button size="xs" variant="ghost" title={status} aria-label={'查看字幕 ' + (target.name || mediaName(target))} aria-description={status} onClick={onClick}>
+    <Icon size={16} aria-hidden className={(count ?? 0) > 0 ? 'subtitle-present' : 'subtitle-muted'} />字幕
+  </Button>
 }
 export function MediaDetail({ item, targets, seasons, loading, error, revision, onBack, onRefresh, onChanged, onOperation }: Props) {
   const [season, setSeason] = useState('all')
@@ -44,7 +52,12 @@ export function MediaDetail({ item, targets, seasons, loading, error, revision, 
         { id: 'name', header: '媒体文件', cell: ({ row }) => <div className="stack compact"><strong>{row.original.name || mediaName(row.original)}</strong><span className="mono muted break">{row.original.path}</span></div> },
         { id: 'episode', header: '季集', cell: ({ row }) => <span className="tabular-nums muted">{[row.original.season != null ? 'S' + row.original.season : '', row.original.episode != null ? 'E' + row.original.episode : ''].filter(Boolean).join(' ') || '—'}</span> },
         { accessorKey: 'size', header: '大小', cell: ({ row }) => <span className="tabular-nums muted">{formatBytes(row.original.size)}</span> },
-        { id: 'actions', header: '操作', cell: ({ row }) => <div className="row wrap"><><Button size="xs" variant="ghost" aria-label={'查看字幕 ' + (row.original.name || mediaName(row.original))} onClick={() => setInventoryKey(mediaKey(row.original))}><Captions size={14} />字幕</Button><Button size="xs" variant="ghost" onClick={() => onOperation('upload', [row.original])}>上传</Button><Button size="xs" variant="ghost" onClick={() => onOperation('online', [row.original])}>在线</Button></><Button size="xs" variant="ghost" disabled={row.original.path.toLowerCase().endsWith('.strm')} onClick={() => onOperation('generate', [row.original])}>AI</Button></div> },
+        { id: 'actions', header: '操作', cell: ({ row }) => <div className="row wrap">
+          <SubtitleButton target={row.original} onClick={() => setInventoryKey(mediaKey(row.original))} />
+          <Button size="xs" variant="ghost" onClick={() => onOperation('upload', [row.original])}>上传</Button>
+          <Button size="xs" variant="ghost" onClick={() => onOperation('online', [row.original])}>在线</Button>
+          <Button size="xs" variant="ghost" disabled={row.original.path.toLowerCase().endsWith('.strm')} onClick={() => onOperation('generate', [row.original])}>AI</Button>
+        </div> },
       ]} />
     </Surface>
     {inventory && <section className="stack"><div className="row wrap"><Badge>{inventory.name || mediaName(inventory)}</Badge><span className="muted">外挂字幕</span></div><Inventory media={[inventory]} revision={revision} onChanged={onChanged} /></section>}

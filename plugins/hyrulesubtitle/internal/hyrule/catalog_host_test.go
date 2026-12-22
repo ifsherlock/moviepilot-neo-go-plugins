@@ -127,6 +127,39 @@ func TestHostCatalogTargetsLoadsAllPagesDeduplicatesAndKeepsHandles(t *testing.T
 	}
 }
 
+func TestHostCatalogSubtitlesBelongToEachFile(t *testing.T) {
+	f := newCatalogHostFake()
+	items := []pluginsdk.LibraryTargetItem{
+		{FileID: "one", Storage: "local", Path: "/media/Matrix.mkv"},
+		{FileID: "two", Storage: "local", Path: "/media/Matrix.Extended.mkv"},
+		{FileID: "three", Storage: "local", Path: "/other/Matrix.mkv"},
+		{FileID: "four", Storage: "u115", Path: "/media/Matrix.mkv"},
+	}
+	for _, item := range items {
+		f.add(item.Storage, item.Path, nil)
+	}
+	f.add("local", "/media/Matrix.Extended.chs.srt", nil)
+	f.add("local", "/other/Matrix.en.srt", nil)
+	f.add("local", "/other/Matrix.chs.idx", nil)
+	f.add("local", "/other/Matrix.chs.sub", nil)
+	f.targets = func(context.Context, pluginsdk.LibraryTargetQuery) (*pluginsdk.LibraryTargetPage, error) {
+		return &pluginsdk.LibraryTargetPage{Items: items}, nil
+	}
+	p := openCatalogHostTest(t, f)
+	got, found, err := p.Targets(context.Background(), hostMovie().MediaID)
+	if err != nil || !found || len(got.Targets) != len(items) || got.Media.SubtitleCount != 3 {
+		t.Fatalf("targets: %+v, found=%v, err=%v", got, found, err)
+	}
+	for i, want := range []int{0, 1, 2, 0} {
+		if got.Targets[i].SubtitleCount != want {
+			t.Errorf("target %d: got %d subtitles, want %d", i, got.Targets[i].SubtitleCount, want)
+		}
+	}
+	if len(f.calls) != 3 {
+		t.Fatalf("expected one read per directory: %v", f.calls)
+	}
+}
+
 func TestHostCatalogTargetsSummaryCacheIsNotAuthorization(t *testing.T) {
 	f := newCatalogHostFake()
 	p := openCatalogHostTest(t, f)

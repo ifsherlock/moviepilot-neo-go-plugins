@@ -13,7 +13,7 @@ export interface CatalogItem {
 }
 export interface CatalogStatus { state: string; refreshing: boolean; media_count: number; target_count: number; indexed_at?: string; error?: string }
 export interface CatalogPage { refreshing: boolean; error?: string; indexed_at?: string; items: CatalogItem[]; total: number; page: number; page_size: number; has_more: boolean }
-export interface CatalogTarget extends Media { size?: number; name?: string }
+export interface CatalogTarget extends Media { size?: number; name?: string; subtitle_count?: number }
 export interface CatalogDetail { media: CatalogItem; seasons: number[]; targets: CatalogTarget[] }
 export interface CatalogQuery { query: string; type: CatalogType; page: number; page_size: number }
 export class CatalogIndexError extends Error { readonly name = 'CatalogIndexError' }

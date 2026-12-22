@@ -128,6 +128,7 @@ func groupCatalog(records []catalogRecord) []catalogGroup {
 			byID[id], seasons[id] = group, make(map[int]bool)
 			subtitles[id] = make(map[string]bool)
 		}
+		rec.SubtitleCount = len(rec.Subtitles)
 		group.Targets = append(group.Targets, rec.CatalogTarget)
 		for _, name := range rec.Subtitles {
 			subtitles[id][catalogPathKey(rec.Storage, path.Join(path.Dir(rec.Path), name))] = true

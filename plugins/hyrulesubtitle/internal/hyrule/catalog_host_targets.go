@@ -110,6 +110,10 @@ func (p *hostCatalogProvider) syncTargetSubtitles(ctx context.Context, id string
 			}
 			groups[key] = catalogSubtitleGroups(entries)
 		}
+		for i, target := range targets {
+			directory := groups[catalogPathKey(target.Storage, path.Dir(target.Path))]
+			targets[i].SubtitleCount = len(directory[target.Path])
+		}
 		return p.overlay.replaceTargets(ctx, id, targets, groups)
 	})
 }

@@ -44,6 +44,11 @@ func TestCatalogSubtitleAssociation(t *testing.T) {
 	if len(grouped) != 1 || grouped[0].Media.SubtitleCount != 4 {
 		t.Fatalf("shared subtitles counted twice: %#v", grouped)
 	}
+	for _, target := range grouped[0].Targets {
+		if target.SubtitleCount != len(want[target.Path]) {
+			t.Errorf("%s: got %d subtitles, want %v", target.Path, target.SubtitleCount, want[target.Path])
+		}
+	}
 	inventory := catalogInventory(contract.Media{Path: "/media/Film.mkv"}, entries)
 	for _, entry := range inventory {
 		if strings.Contains(entry.Name, "Extended") {

@@ -19,6 +19,27 @@ function base(path: string): unknown {
   throw new Error('意外请求 ' + path)
 }
 describe('原版媒体列表入口', () => {
+  it('按集显示外挂字幕，刷新后更新标记，点击才读取该集库存', async () => {
+    let counts = [2, 0]
+    const fetch = connect(path => path.startsWith('/catalog/targets?')
+      ? { media: { ...item, subtitle_count: 2 }, seasons: [1, 2], targets: targets.map((t, i) => ({ ...t, subtitle_count: counts[i] })) }
+      : base(path))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开资源 测试剧集' }))
+    const first = await screen.findByRole('button', { name: '查看字幕 第1季第1集.mkv' })
+    const second = screen.getByRole('button', { name: '查看字幕 第2季第1集.mkv' })
+    expect(first).toHaveAttribute('title', '已有 2 份外挂字幕')
+    expect(second).toHaveAttribute('title', '暂无外挂字幕')
+    expect(first.querySelector('svg')?.innerHTML).not.toBe(second.querySelector('svg')?.innerHTML)
+    counts = [0, 2]
+    fireEvent.click(screen.getByRole('button', { name: '刷新列表' }))
+    await waitFor(() => expect(screen.getByTitle('已有 2 份外挂字幕')).toHaveAccessibleName('查看字幕 第2季第1集.mkv'))
+    expect(fetch.mock.calls.some(([path]) => path.startsWith('/subtitles?'))).toBe(false)
+    fireEvent.click(screen.getByTitle('暂无外挂字幕'))
+    expect(await screen.findByText('这个媒体暂无字幕')).toBeInTheDocument()
+    const inventory = fetch.mock.calls.find(([path]) => path.startsWith('/subtitles?'))
+    expect(new URL(inventory![0], 'http://local').searchParams.get('path')).toBe(targets[0].path)
+  })
   it('首页只读取真实资源，点击后选季并打开操作弹窗', async () => {
     const fetch = connect(base)
     render(<App />)

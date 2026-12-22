@@ -14,6 +14,9 @@ html, body, #root { block-size: auto; }
 .catalog-type { flex: 0 0 104px; }
 .catalog-actions { margin-inline-start: auto; }
 .detail-toolbar { justify-content: flex-end; }
+.subtitle-present { color: var(--accent-primary); fill: currentColor; }
+.subtitle-present path { stroke: var(--accent-fg); }
+.subtitle-muted { color: var(--fg-muted); }
 .queue-action { position: relative; }
 .queue-running { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--status-info); }
 .catalog-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; align-items: start; }

@@ -32,8 +32,9 @@ type CatalogItem struct {
 // CatalogTarget can be passed directly to existing subtitle actions as Media.
 type CatalogTarget struct {
 	contract.Media
-	Size int64  `json:"size"`
-	Name string `json:"name"`
+	Size          int64  `json:"size"`
+	Name          string `json:"name"`
+	SubtitleCount int    `json:"subtitle_count"`
 }
 
 // CatalogStatus exposes asynchronous work and errors without blocking reads.
